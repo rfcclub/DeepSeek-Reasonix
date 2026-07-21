@@ -13,7 +13,8 @@ func runtimeConfigCoreClassification() []configTypeClassification {
 			excluded: "ConfigVersion UI CLI Telemetry Notifications Statusline Serve Attachments",
 		}),
 		classifyConfigType[config.AgentConfig](configFieldClasses{
-			runtime: "SystemPrompt SystemPromptFile Temperature PlannerModel WebSearchModel VisionModel " +
+			runtime: "SystemPrompt SystemPromptFile SystemPromptAppendix SystemPromptAppendixFile Temperature " +
+				"PlannerModel WebSearchModel VisionModel " +
 				"GuardianModel GuardianTemperature RecoveryModel SubagentModel SubagentModels SubagentEffort " +
 				"SubagentEfforts MaxSubagentDepth TaskCostBudget TaskTimeBudgetMinutes GoalTokenBudget " +
 				"MaxSubagentConcurrency MaxParallelWriters OutputStyle ReasoningLanguage SoftCompactRatio " +

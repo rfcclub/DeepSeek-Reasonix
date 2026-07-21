@@ -89,6 +89,13 @@ func runtimeConfigFingerprint(cfg *config.Config, roots ...string) string {
 	if err != nil {
 		return "" // Let full assembly report the ordinary prompt resolution error.
 	}
+	appendix, err := resolveSystemPromptAppendix(cfg, root)
+	if err != nil {
+		return "" // Let full assembly report the ordinary appendix read error.
+	}
+	if appendix != "" {
+		prompt += "\n\n" + appendix
+	}
 	modelAccess := cfg.ModelRuntimeFingerprint("")
 	if modelAccess == "" {
 		return ""

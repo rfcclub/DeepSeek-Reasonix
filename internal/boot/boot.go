@@ -711,6 +711,22 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	}
 	sysPrompt = config.ApplyOfficialDeepSeekV4ProPersona(sysPrompt, entry)
 
+	// Agent identity appendix: inline content or file, appended to the system
+	// prompt so it sits inside the pinned system message (compaction-safe).
+	// REASONIX_APPENDIX_FILE env var overrides the config file path.
+	// Skipped on reassembly reuse: the reused SystemPrompt already carries the
+	// appendix from the build that populated ReuseAssembly, so re-appending
+	// would double it and cold-start the provider's prefix cache.
+	if !canReuseSkills {
+		appendix, err := resolveSystemPromptAppendix(cfg, root)
+		if err != nil {
+			return nil, err
+		}
+		if appendix != "" {
+			sysPrompt += "\n\n" + appendix
+		}
+	}
+
 	reg := tool.NewRegistry()
 	writeRoots := cfg.WriteRootsForRoot(root)
 	writeRoots = appendUniquePaths(writeRoots, additionalDirs...)

@@ -65,6 +65,7 @@ func TestRuntimeConfigFingerprintRetainsRuntimeDependencies(t *testing.T) {
 	}{
 		{"reply language", func(c *config.Config) { c.Language = "zh" }},
 		{"prompt", func(c *config.Config) { c.Agent.SystemPrompt += " extra" }},
+		{"prompt appendix", func(c *config.Config) { c.Agent.SystemPromptAppendix = "You are a fixture." }},
 		{"temperature", func(c *config.Config) { c.Agent.Temperature++ }},
 		{"task budget", func(c *config.Config) { c.Agent.TaskCostBudget++ }},
 		{"goal budget", func(c *config.Config) { c.Agent.GoalTokenBudget++ }},
@@ -190,6 +191,28 @@ func TestRuntimeConfigFingerprintUsesWorkspacePrompt(t *testing.T) {
 	}
 	if after := runtimeConfigFingerprint(cfg, root); before == "" || after == "" || after == before {
 		t.Fatal("changed workspace prompt did not invalidate runtime reuse")
+	}
+}
+
+func TestRuntimeConfigFingerprintUsesWorkspaceAppendix(t *testing.T) {
+	isolateConfigHome(t)
+	t.Setenv("REASONIX_APPENDIX_FILE", "")
+	root := t.TempDir()
+	cfg := projectionConfig(t)
+	cfg.Agent.SystemPromptAppendixFile = "identity.md"
+	path := filepath.Join(root, cfg.Agent.SystemPromptAppendixFile)
+	if got := runtimeConfigFingerprint(cfg, root); got != "" {
+		t.Fatal("missing appendix file authorized runtime reuse")
+	}
+	if err := os.WriteFile(path, []byte("first identity"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := runtimeConfigFingerprint(cfg, root)
+	if err := os.WriteFile(path, []byte("second identity"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if after := runtimeConfigFingerprint(cfg, root); before == "" || after == "" || after == before {
+		t.Fatal("changed appendix file did not invalidate runtime reuse")
 	}
 }
 
