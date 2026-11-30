@@ -78,6 +78,9 @@ type Options struct {
 	// confinement; empty means the process cwd. Per-tab roots are what let
 	// concurrent sessions load different projects without a chdir.
 	WorkspaceRoot string
+	// AppendixFile is the launcher-pinned identity appendix (REASONIX_APPENDIX_FILE,
+	// read by the host). It may name any path and overrides the config's file.
+	AppendixFile string
 	// Home states where this build's config, credentials, state and hooks live;
 	// empty follows the environment. It binds this assembly only — a
 	// Controller's later re-reads and the history index still read the process.

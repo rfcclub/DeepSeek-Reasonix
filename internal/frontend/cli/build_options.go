@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"io"
+	"os"
 
 	"reasonix/internal/assembly/boot"
 	"reasonix/internal/contract/ablation"
@@ -73,6 +74,7 @@ func cliProfileBuildOptions(modelName string, maxStepsOverride int, requireKey b
 		TokenMode:            boot.NormalizeTokenMode(profile),
 		SessionDir:           resolveCLISessionDirFor(overrides.WorkspaceRoot),
 		WorkspaceRoot:        overrides.WorkspaceRoot,
+		AppendixFile:         os.Getenv(boot.AppendixFileEnv),
 		EffortOverride:       overrides.Effort,
 		PermissionAllow:      overrides.PermissionAllow,
 		AdditionalDirs:       overrides.AdditionalDirs,

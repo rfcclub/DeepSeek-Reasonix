@@ -97,6 +97,8 @@ var table = []Entry{
 	{ID: "auto_archive.days", Class: Preference, Effect: Immediate},
 	{ID: "agent.system_prompt", Class: Guarded, Effect: OnOpen},
 	{ID: "agent.system_prompt_file", Class: Guarded, Effect: OnOpen},
+	{ID: "agent.system_prompt_appendix", Class: Guarded, Effect: OnOpen},
+	{ID: "agent.system_prompt_appendix_file", Class: Guarded, Effect: OnOpen},
 	{ID: "agent.persona.prefix", Class: Guarded, Effect: OnOpen},
 	{ID: "agent.persona.suffix", Class: Guarded, Effect: OnOpen},
 	{ID: "agent.persona.include_runtime_context", Class: Guarded, Effect: OnOpen},

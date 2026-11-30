@@ -20,6 +20,14 @@ func renderAgentDelta(buf *strings.Builder, c, d *Config) bool {
 		fmt.Fprintf(buf, "system_prompt_file = %q\n", c.Agent.SystemPromptFile)
 		wrote = true
 	}
+	if sa := strings.TrimSpace(c.Agent.SystemPromptAppendix); sa != "" && sa != d.Agent.SystemPromptAppendix {
+		buf.WriteString("system_prompt_appendix = " + tomlMultilineBasicString(sa) + "\n")
+		wrote = true
+	}
+	if c.Agent.SystemPromptAppendixFile != "" && c.Agent.SystemPromptAppendixFile != d.Agent.SystemPromptAppendixFile {
+		fmt.Fprintf(buf, "system_prompt_appendix_file = %q\n", c.Agent.SystemPromptAppendixFile)
+		wrote = true
+	}
 	if c.Agent.Temperature != d.Agent.Temperature {
 		fmt.Fprintf(buf, "temperature = %s\n", formatFloat(c.Agent.Temperature))
 		wrote = true

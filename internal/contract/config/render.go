@@ -144,6 +144,16 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	} else {
 		b.WriteString("# system_prompt_file = \"prompts/system.md\"   # project paths stay in <workspace>; user paths may fall back to <reasonix home>\n")
 	}
+	if strings.TrimSpace(c.Agent.SystemPromptAppendix) != "" {
+		b.WriteString("system_prompt_appendix = " + tomlMultilineBasicString(c.Agent.SystemPromptAppendix) + "\n")
+	} else {
+		b.WriteString("# system_prompt_appendix = \"\"\"...\"\"\"   # inline content appended to the system prompt (compaction-safe)\n")
+	}
+	if c.Agent.SystemPromptAppendixFile != "" {
+		fmt.Fprintf(&b, "system_prompt_appendix_file = %q\n", c.Agent.SystemPromptAppendixFile)
+	} else {
+		b.WriteString("# system_prompt_appendix_file = \"prompts/identity.md\"   # file appended to the system prompt (env: REASONIX_APPENDIX_FILE)\n")
+	}
 	fmt.Fprintf(&b, "temperature       = %s\n", formatFloat(c.Agent.Temperature))
 	if strings.TrimSpace(c.Agent.RecoveryModel) != "" {
 		fmt.Fprintf(&b, "recovery_model = %q   # optional independent reviewer for low-risk automatic recovery\n", c.Agent.RecoveryModel)

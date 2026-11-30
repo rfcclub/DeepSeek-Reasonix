@@ -251,6 +251,7 @@ func (r *scheduleRun) execute(ctx context.Context, roots config.Roots, token str
 		AgentPreset:    boot.NormalizeAgentPreset(""),
 		SessionDir:     clisession.DirFor(ws),
 		WorkspaceRoot:  ws,
+		AppendixFile:   os.Getenv(boot.AppendixFileEnv),
 		EffortOverride: effort,
 		StatsSource:    surface.CLI,
 		Stderr:         os.Stderr,

@@ -358,6 +358,7 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 			Model:                    strings.TrimSpace(model),
 			AgentPreset:              preset,
 			WorkspaceRoot:            root,
+			AppendixFile:             os.Getenv(boot.AppendixFileEnv),
 			SessionDir:               SessionDirFor(root),
 			Sink:                     paneSink,
 			NativeSurfaces:           h.opts.NativeSurfaces,

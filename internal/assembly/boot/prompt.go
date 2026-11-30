@@ -116,8 +116,20 @@ func buildPromptAssembly(ctx context.Context, opts Options, cfg *config.Config, 
 	skillSet := buildSkillAssembly(opts, cfg, root, implicit, memSet.sysPrompt)
 	timer.mark("skills")
 
+	// Identity appendix: the last block of the cache-stable prefix, so it sits
+	// inside the pinned system message and survives compaction. The file is
+	// read once per build, like every other prefix section.
+	prompt := skillSet.sysPrompt
+	appendix, err := resolveSystemPromptAppendix(cfg, root, opts.AppendixFile)
+	if err != nil {
+		return promptAssembly{}, err
+	}
+	if appendix != "" {
+		prompt += "\n\n" + appendix
+	}
+
 	return promptAssembly{
-		prompt:         skillSet.sysPrompt,
+		prompt:         prompt,
 		workspaceVCS:   environment.WorkspaceVCS(root),
 		memory:         memSet.set,
 		projectChecks:  memSet.checks,

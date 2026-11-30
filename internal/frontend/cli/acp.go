@@ -196,6 +196,7 @@ func (f *acpFactory) sessionBootOptions(p acp.SessionParams) (boot.Options, erro
 		RequireKey:               true,
 		Sink:                     p.Sink,
 		StatsSource:              surface.CLI,
+		AppendixFile:             os.Getenv(boot.AppendixFileEnv),
 		EffortOverride:           p.EffortOverride,
 		Stderr:                   os.Stderr,
 		WorkspaceRoot:            root,
