@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
 	"reasonix/internal/contract/provider"
+	"reasonix/internal/platform/endpoint"
 )
 
 // Index is versions.json. It deliberately carries no asset URLs or signatures —
@@ -196,6 +198,13 @@ func sign(n int) int {
 	}
 }
 
+// hostless reports an address with nothing to dial, which is what one built
+// from the retired StudioMirror is.
+func hostless(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host == ""
+}
+
 func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
 }
@@ -203,6 +212,9 @@ func normalizeVersion(v string) string {
 // fetchJSON names the caller as userAgent, or as the build's client identity
 // when none is given: edge bot protection answers Go's default with 403.
 func fetchJSON(ctx context.Context, c *http.Client, url, userAgent string) ([]byte, error) {
+	if hostless(url) {
+		return nil, fmt.Errorf("update: %w", endpoint.ErrUnavailable)
+	}
 	if c == nil {
 		c = http.DefaultClient
 	}

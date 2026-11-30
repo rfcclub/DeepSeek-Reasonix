@@ -45,7 +45,7 @@ func notesReq(t *testing.T, c *http.Client) notesRequest {
 
 func TestNotesURLIsBuiltFromAReleaseVersionOnly(t *testing.T) {
 	v, err := notesVersion("v2.31.0")
-	if got := notesURL(v); err != nil || got != "https://dl.reasonix.io/studio/notes/2.31.0.md" {
+	if got := notesURL(v); err != nil || got != stubMirror+"/studio/notes/2.31.0.md" {
 		t.Fatalf("notesURL(v2.31.0) = %q, %v", got, err)
 	}
 	for _, bad := range []string{"", "latest", "../../x", "2.31", "2.31.0/../../x", "2.31.0?x=1", "https://evil.test/a"} {

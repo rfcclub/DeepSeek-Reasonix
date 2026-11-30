@@ -15,7 +15,9 @@ import (
 // release-studio.yml. It is a constant rather than something a caller names: a
 // catalog that could be pointed elsewhere is one whose entries would offer to
 // "update" Studio into a different product.
-const StudioCatalog = StudioMirror + "/studio/versions.json"
+const StudioCatalog = StudioMirror + catalogPath
+
+const catalogPath = "/studio/versions.json"
 
 // Install is what a shell knows about itself that the kernel cannot work out.
 // A Go process inside an Electron bundle resolves neither half: os.Executable()
@@ -87,13 +89,13 @@ func readHub(ctx context.Context, in Install) VersionHub {
 }
 
 // hubOver is Hub with the route already decided, so a test can answer the
-// catalog without reaching the network. The catalog URL stays a constant: what
-// is injectable here is how the fetch travels, never where it lands.
+// catalog without reaching the network. The catalog URL is the mirror's: what is
+// injectable here is how the fetch travels, never where it lands.
 func hubOver(ctx context.Context, in Install, client *http.Client) VersionHub {
 	hub := VersionHub{Current: in.Version, Pinned: PinnedVersion()}
 	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 	defer cancel()
-	st, err := New(Options{Current: in.Version, Pinned: hub.Pinned, HTTP: client, IndexURL: StudioCatalog, UserAgent: UserAgent(in.Version)}).Check(ctx)
+	st, err := New(Options{Current: in.Version, Pinned: hub.Pinned, HTTP: client, IndexURL: mirrorBase + catalogPath, UserAgent: UserAgent(in.Version)}).Check(ctx)
 	hub.Latest, hub.Newer, hub.StalePin = st.Latest, st.Newer, st.StalePin
 	hub.Versions = versionRows(st.Entries, in.Version)
 	if st.Withdrawn != nil {

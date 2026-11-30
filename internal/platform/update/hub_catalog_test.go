@@ -51,8 +51,8 @@ func TestHubReadsOnlyTheStudioCatalog(t *testing.T) {
 		t.Fatal("the hub read no catalog at all")
 	}
 	for _, url := range rt.asked {
-		if url != StudioCatalog {
-			t.Fatalf("fetched %q, want only %q", url, StudioCatalog)
+		if url != mirrorBase+catalogPath {
+			t.Fatalf("fetched %q, want only %q", url, mirrorBase+catalogPath)
 		}
 	}
 }

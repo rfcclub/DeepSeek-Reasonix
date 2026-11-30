@@ -28,6 +28,7 @@ import (
 	"reasonix/internal/base/fileutil"
 	"reasonix/internal/base/netclient"
 	"reasonix/internal/contract/provider"
+	"reasonix/internal/platform/endpoint"
 )
 
 const (
@@ -39,7 +40,9 @@ const (
 	maxFieldBytes        = 4 << 10
 )
 
-var reportEndpoint = "https://crash.reasonix.io/v1/report"
+// reportEndpoint is where a reviewed report would be posted. It is empty: the
+// upstream ingest is retired, so Send refuses with endpoint.ErrUnavailable.
+var reportEndpoint = ""
 
 // reportsRetired is the end of service; tests of the sender lift it.
 var reportsRetired = true
@@ -201,14 +204,18 @@ func Preview(report Report) ([]byte, error) {
 	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
 }
 
-// ErrRetired is Send's answer once the project no longer receives reports.
-var ErrRetired = errors.New("crash reports are no longer accepted: the project is not maintained")
+// ErrRetired is Send's answer once the project no longer receives reports. It
+// carries endpoint.ErrUnavailable: the ingest it would post to is gone.
+var ErrRetired = fmt.Errorf("crash reports are no longer accepted: %w", endpoint.ErrUnavailable)
 
 // Send uploads a single user-reviewed report. It does not remove local state;
 // callers remove the report only after a successful response.
 func Send(ctx context.Context, report Report, proxy netclient.ProxySpec) error {
 	if reportsRetired {
 		return ErrRetired
+	}
+	if reportEndpoint == "" {
+		return fmt.Errorf("crash report: %w", endpoint.ErrUnavailable)
 	}
 	client, err := netclient.NewHTTPClient(proxy, netclient.TransportOptions{
 		DialTimeout:           3 * time.Second,

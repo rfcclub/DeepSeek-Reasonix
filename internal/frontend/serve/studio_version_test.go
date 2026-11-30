@@ -186,39 +186,27 @@ type stubTransport func(*http.Request) (*http.Response, error)
 
 func (f stubTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestNotesRouteKeepsADocumentOnceAndNeverAnErrorPage(t *testing.T) {
+// The notes mirror is retired: the route answers notes_unreachable, writes
+// nothing and dials nothing. How a fetched document is judged and kept is held
+// by the update package's own tests.
+func TestNotesRouteWithoutAMirrorRefusesBeforeDialing(t *testing.T) {
 	dir := testenv.TempDir(t)
-	var hits int
-	contentType := "text/html"
-	body := "<html>oops</html>"
 	transport := stubTransport(func(r *http.Request) (*http.Response, error) {
-		hits++
-		if r.URL.String() != "https://dl.reasonix.io/studio/notes/2.31.0.md" {
-			t.Errorf("fetched %s", r.URL)
-		}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		t.Errorf("fetched %s with no mirror configured", r.URL)
+		return nil, io.ErrUnexpectedEOF
 	})
 	t.Setenv("REASONIX_HOME", testenv.TempDir(t))
 	srv := httptest.NewServer(operatorHandler(NewHub(HubOptions{Install: &update.Install{Version: "2.10.0"}, NotesTransport: transport, NotesDir: dir})))
 	t.Cleanup(srv.Close)
 
-	status, got := notesGet(t, srv, "/studio/versions/2.31.0/notes")
-	if status != http.StatusBadGateway || got["code"] != codeNotesUnreachable {
-		t.Fatalf("html page: got %d %v", status, got)
+	for _, path := range []string{"/studio/versions/2.31.0/notes", "/studio/versions/2.31.0/notes?retry=1"} {
+		status, got := notesGet(t, srv, path)
+		if status != http.StatusBadGateway || got["code"] != codeNotesUnreachable {
+			t.Fatalf("%s: got %d %v, want notes_unreachable", path, status, got)
+		}
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Fatalf("the refused page was written: %v", entries)
-	}
-
-	contentType, body = "text/markdown; charset=utf-8", "# notes"
-	status, got = notesGet(t, srv, "/studio/versions/2.31.0/notes?retry=1")
-	if status != http.StatusOK || got["markdown"] != "# notes" || got["cached"] != false {
-		t.Fatalf("markdown: got %d %v", status, got)
-	}
-	before := hits
-	status, got = notesGet(t, srv, "/studio/versions/2.31.0/notes")
-	if status != http.StatusOK || got["cached"] != true || hits != before {
-		t.Fatalf("second read: got %d %v, hits %d -> %d", status, got, before, hits)
+		t.Fatalf("a refused read wrote the notes cache: %v", entries)
 	}
 }
 

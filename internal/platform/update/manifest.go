@@ -31,8 +31,14 @@ type Delta struct {
 	Chunks string `json:"chunks"` // base URL; a chunk is Chunks + "/" + delta.ObjectName(hash)
 }
 
-// StudioMirror is the release mirror Studio's catalog and deltas live on.
-const StudioMirror = "https://dl.reasonix.io"
+// StudioMirror is where Studio's catalog, notes and deltas are published. It is
+// empty: the upstream mirror is retired, so an address built from it has no
+// host and every read of one refuses with endpoint.ErrUnavailable.
+const StudioMirror = ""
+
+// mirrorBase is the base the version hub and the release notes read. It is
+// StudioMirror; only a test points it at a stub.
+var mirrorBase = StudioMirror
 
 // StudioChunks is the one chunk store every Studio release shares.
 const StudioChunks = StudioMirror + "/studio/chunks"

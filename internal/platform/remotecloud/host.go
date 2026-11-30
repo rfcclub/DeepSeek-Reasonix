@@ -25,9 +25,8 @@ import (
 
 	"reasonix/internal/contract/provider"
 	"reasonix/internal/platform/account"
+	"reasonix/internal/platform/endpoint"
 )
-
-const DefaultRelayURL = "wss://remote.reasonix.io"
 
 const desktopResponseChunk = 24 << 10
 
@@ -35,6 +34,7 @@ var (
 	errAccountChanged = errors.New("remote cloud: account changed")
 	errRelayRefused   = errors.New("remote cloud: relay refused the connection")
 	errRelayInsecure  = errors.New("remote cloud: the relay address must start with wss://")
+	errNoRelay        = fmt.Errorf("remote cloud: %w", endpoint.ErrUnavailable)
 )
 
 type unavailableReason string
@@ -127,9 +127,6 @@ func New(client *account.Client, dialer *websocket.Dialer, relayURL, version str
 	if dialer == nil {
 		dialer = websocket.DefaultDialer
 	}
-	if strings.TrimSpace(relayURL) == "" {
-		relayURL = DefaultRelayURL
-	}
 	name, _ := os.Hostname()
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -139,7 +136,7 @@ func New(client *account.Client, dialer *websocket.Dialer, relayURL, version str
 		name = name[:80]
 	}
 	host := &Host{
-		client: client, dialer: dialer, relayURL: strings.TrimRight(relayURL, "/"),
+		client: client, dialer: dialer, relayURL: strings.TrimRight(strings.TrimSpace(relayURL), "/"),
 		version: version, name: name, token: account.Token, disconnect: make(chan controllerDisconnect), saved: loadIdentity,
 	}
 	if len(tasks) > 0 {
@@ -212,7 +209,13 @@ func (h *Host) publish(status Status) {
 	h.mu.Unlock()
 }
 
+// Run keeps the relay connection up until ctx ends. With no relay configured it
+// publishes the refusal and returns before reading a token or calling anything.
 func (h *Host) Run(ctx context.Context) {
+	if h.relayURL == "" {
+		h.publish(Status{Error: errNoRelay.Error(), Reason: unavailableRelayUnreachable})
+		return
+	}
 	defer h.dropControllers()
 	backoff := time.Second
 	for ctx.Err() == nil {

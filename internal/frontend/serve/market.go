@@ -18,7 +18,8 @@ import (
 	"reasonix/internal/ext/market"
 )
 
-// marketRegistry is swapped by tests; production always reads the fixed host.
+// marketRegistry is swapped by tests. Production reads market.NewClient, which
+// has no registry and refuses every call before dialing.
 var marketRegistry = func(hc *http.Client) market.Registry { return market.NewClient(hc) }
 
 // marketBrowser answers the read-only browse routes; it alone may serve the

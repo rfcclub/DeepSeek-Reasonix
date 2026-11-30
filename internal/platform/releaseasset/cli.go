@@ -306,7 +306,6 @@ func extractCLITarGz(archive []byte, executable string) ([]byte, error) {
 	return binary, nil
 }
 
-// officialHosts is this path's own trust decision, not a shared list. That the
-// CLI upgrade happens to trust the same names is a coincidence of where we
-// publish; merging them would let one download's decision move the other's.
+// officialHosts is this path's own trust decision, not a shared list: merging
+// it with another download's would let one decision move the other's.
 var officialHosts = []string{"github.com", ".githubusercontent.com"}

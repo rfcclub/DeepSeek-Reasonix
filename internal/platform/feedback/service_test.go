@@ -925,7 +925,7 @@ func TestBaseURLPolicy(t *testing.T) {
 	}
 	t.Setenv(baseEnv, "http://evil.example.com")
 	svc, err := New(Config{Home: testenv.TempDir(t), HTTP: http.DefaultClient})
-	if err != nil || svc.base != defaultBase {
+	if err != nil || svc.base != "" {
 		t.Fatalf("an insecure environment override was honoured: %q %v", svc.base, err)
 	}
 }

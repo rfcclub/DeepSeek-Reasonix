@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"reasonix/internal/base/testenv"
+	"reasonix/internal/platform/endpoint"
 )
 
 func TestPairingCodePairsOnce(t *testing.T) {
@@ -313,20 +314,16 @@ func TestTheWindowDrivesTheShareOverItsRoutes(t *testing.T) {
 	}
 }
 
-func TestCloudOfferUsesOnlyTheAccountGatedDeviceIdentity(t *testing.T) {
+// The public page a cloud link opened is retired, so even an online Studio is
+// refused rather than handed a link and a QR code that lead nowhere.
+func TestCloudOfferRefusesWithoutThePublicPage(t *testing.T) {
 	share := NewDeviceShare(nil)
 	share.setCloudStatus(func() CloudRemoteStatus {
 		return CloudRemoteStatus{DeviceID: "device/with space", Name: "Home Mac", Online: true}
 	})
 	offer, err := share.CloudOffer()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if offer.URL != "https://reasonix.io/remote/?device=device%2Fwith+space" || !strings.HasPrefix(offer.QR, "<svg") {
-		t.Fatalf("CloudOffer() = %+v, want the public account-gated route and its QR", offer)
-	}
-	if strings.Contains(offer.URL, "token") || strings.Contains(offer.URL, "credential") {
-		t.Fatalf("CloudOffer() exposed a credential: %s", offer.URL)
+	if !errors.Is(err, endpoint.ErrUnavailable) || offer.URL != "" || offer.QR != "" {
+		t.Fatalf("CloudOffer() = %+v, %v; want no link and endpoint.ErrUnavailable", offer, err)
 	}
 }
 
@@ -340,7 +337,7 @@ func TestCloudOfferRequiresAnOnlineStudio(t *testing.T) {
 	}
 }
 
-func TestTheWindowCanRequestACloudQR(t *testing.T) {
+func TestTheWindowsCloudQRRequestIsRefused(t *testing.T) {
 	rig := newShareRig(t)
 	rig.hub.SetCloudRemoteStatus(func() CloudRemoteStatus {
 		return CloudRemoteStatus{DeviceID: "abc123", Name: "Home Mac", Online: true}
@@ -349,11 +346,8 @@ func TestTheWindowCanRequestACloudQR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	var offer CloudShareOffer
-	_ = json.NewDecoder(resp.Body).Decode(&offer)
-	if resp.StatusCode != http.StatusOK || offer.URL != "https://reasonix.io/remote/?device=abc123" {
-		t.Fatalf("POST /share/cloud-offer = %d %+v", resp.StatusCode, offer)
+	if code := deviceRefusal(t, resp); resp.StatusCode != http.StatusConflict || code != codeShareCloud {
+		t.Fatalf("POST /share/cloud-offer = %d %q, want 409 %s", resp.StatusCode, code, codeShareCloud)
 	}
 }
 

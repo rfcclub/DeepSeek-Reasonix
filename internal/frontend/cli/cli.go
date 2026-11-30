@@ -145,7 +145,7 @@ func RunWithBuildInfo(args []string, info BuildInfo) int {
 		return reviewCommand(rest)
 	case "upgrade", "update":
 		termrender.ConfigureThemeFromConfig()
-		return upgradeCommand(rest, version)
+		return upgradeCommand(rest)
 	case "version":
 		// Detailed identity: version --verbose / --json. Top-level --version/-v
 		// stay single-line for script compatibility (Integration D/E).

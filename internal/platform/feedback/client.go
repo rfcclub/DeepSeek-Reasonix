@@ -154,6 +154,9 @@ func (s *Service) postWithdraw(ctx context.Context, id, token, receipt string) e
 
 // do performs one request and turns whatever came back into a sentinel.
 func (s *Service) do(req *http.Request, out any) error {
+	if err := s.reachable(); err != nil {
+		return err
+	}
 	provider.ApplyClientIdentity(req)
 	resp, err := s.http.Do(req)
 	if err != nil {

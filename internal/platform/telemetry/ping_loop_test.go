@@ -305,7 +305,7 @@ func serveWire(t *testing.T, w *pingWire) {
 			wireMu.Unlock()
 			cur.ServeHTTP(rw, r)
 		}))
-		endpoint, pingRetryBase = srv.URL+"/v1", 10*time.Millisecond
+		uploadBase, pingRetryBase = srv.URL+"/v1", 10*time.Millisecond
 	})
 	wireMu.Lock()
 	wireNow = w

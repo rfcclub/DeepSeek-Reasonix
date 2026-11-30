@@ -23,8 +23,12 @@ import (
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
+// shippedUploadBase is uploadBase as built, before TestMain points it at a stub.
+var shippedUploadBase string
+
 func TestMain(m *testing.M) {
-	endpoint = "http://127.0.0.1:0/v1"
+	shippedUploadBase = uploadBase
+	uploadBase = "http://127.0.0.1:0/v1"
 	Retired = false
 	os.Exit(m.Run())
 }
@@ -76,7 +80,7 @@ func TestDailyPingSendsOnceWithCLISurface(t *testing.T) {
 	var mu sync.Mutex
 	var payloads []pingPayload
 	client := testClient(home, roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.String() != endpoint+"/ping" {
+		if req.URL.String() != uploadBase+"/ping" {
 			t.Fatalf("request URL = %q", req.URL)
 		}
 		if ua := req.Header.Get("User-Agent"); ua != provider.ClientUserAgent() {
@@ -355,7 +359,7 @@ func flushCollecting(t *testing.T, home string) []metricsPayload {
 	var mu sync.Mutex
 	var posted []metricsPayload
 	client := testClient(home, roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.String() != endpoint+"/metrics" {
+		if req.URL.String() != uploadBase+"/metrics" {
 			t.Errorf("request URL = %q", req.URL)
 		}
 		var payload metricsPayload

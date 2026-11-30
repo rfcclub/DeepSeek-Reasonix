@@ -90,6 +90,9 @@ func (s *Service) Links(ctx context.Context) ([]LinkedInstall, error) {
 // for per action and dropped afterwards; a service built without a way to sign
 // in has no account to prove.
 func (s *Service) assertion(ctx context.Context) (string, error) {
+	if err := s.reachable(); err != nil {
+		return "", err
+	}
 	if s.assert == nil {
 		return "", ErrAccountRequired
 	}

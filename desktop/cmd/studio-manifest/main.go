@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"reasonix/internal/platform/endpoint"
 	"reasonix/internal/platform/update"
 )
 
@@ -44,6 +45,11 @@ func run(dir, version, tag, deltaDir string, mirrored bool) error {
 	repo := os.Getenv("GITHUB_REPOSITORY")
 	if strings.TrimSpace(repo) == "" {
 		return fmt.Errorf("studio-manifest: GITHUB_REPOSITORY is unset, so asset URLs cannot be built")
+	}
+	// Mirror addresses and the deltas only the mirror serves are built from
+	// StudioMirror; with none, they would be host-less, so the release refuses.
+	if (mirrored || deltaDir != "") && update.StudioMirror == "" {
+		return fmt.Errorf("studio-manifest: mirrored assets and deltas: %w", endpoint.ErrUnavailable)
 	}
 	page := fmt.Sprintf("https://github.com/%s/releases/tag/%s", repo, tag)
 	m := update.Manifest{

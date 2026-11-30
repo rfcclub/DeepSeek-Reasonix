@@ -18,13 +18,6 @@ func testClient(t *testing.T, h http.HandlerFunc) *Client {
 	return newClient(url.URL{Scheme: "https", Host: u.Host}, srv.Client())
 }
 
-func TestNewClientTalksToTheFixedHostOverHTTPS(t *testing.T) {
-	c := NewClient(nil)
-	if c.base.Scheme != "https" || c.base.Host != registryHost {
-		t.Fatalf("base = %s", c.base.String())
-	}
-}
-
 func TestDetailTakesTheLatestVersionRowAsApproved(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/packages/acme/review-kit" {

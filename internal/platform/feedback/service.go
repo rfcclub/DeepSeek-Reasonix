@@ -18,10 +18,10 @@ import (
 
 	"reasonix/internal/base/netclient"
 	"reasonix/internal/platform/crashreport"
+	"reasonix/internal/platform/endpoint"
 )
 
 const (
-	defaultBase  = "https://crash.reasonix.io"
 	baseEnv      = "REASONIX_FEEDBACK_URL"
 	snippetRunes = 80
 )
@@ -59,9 +59,6 @@ func New(cfg Config) (*Service, error) {
 	}
 	if env := strings.TrimRight(strings.TrimSpace(os.Getenv(baseEnv)), "/"); base == "" && safeBase(env) {
 		base = env
-	}
-	if base == "" {
-		base = defaultBase
 	}
 	hc := cfg.HTTP
 	if hc == nil {
@@ -124,6 +121,9 @@ func (s *Service) cleanName(name string) (string, error) {
 func (s *Service) Submit(ctx context.Context, d Draft) (Receipt, error) {
 	wire, redacted, err := s.prepare(d)
 	if err != nil {
+		return Receipt{}, err
+	}
+	if err := s.reachable(); err != nil {
 		return Receipt{}, err
 	}
 	id, token, key, err := s.store.begin(strings.TrimSpace(d.IdempotencyKey), wire.fingerprint())
@@ -267,6 +267,16 @@ func readProfile(raw json.RawMessage) *Profile {
 		return nil
 	}
 	return &p
+}
+
+// reachable refuses before any request when no service address is configured:
+// the upstream service is retired, so only Config.Base or REASONIX_FEEDBACK_URL
+// names one.
+func (s *Service) reachable() error {
+	if s.base == "" {
+		return fmt.Errorf("%w: %w", ErrUnavailable, endpoint.ErrUnavailable)
+	}
+	return nil
 }
 
 func isOffline(err error) bool { return errors.Is(err, ErrOffline) || errors.Is(err, ErrUnavailable) }

@@ -16,10 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"reasonix/internal/platform/endpoint"
 )
 
 const (
-	registryHost    = "crash.reasonix.io"
 	requestTimeout  = 15 * time.Second
 	maxListBody     = 1 << 20
 	maxDetailBody   = 512 << 10
@@ -126,9 +127,11 @@ type Client struct {
 	cache *diskCache
 }
 
-// NewClient wraps hc (the caller's proxy-aware client) for the registry.
+// NewClient wraps hc (the caller's proxy-aware client) for the registry. The
+// upstream registry is retired and none replaces it, so every call it makes
+// refuses with endpoint.ErrUnavailable before dialing.
 func NewClient(hc *http.Client) *Client {
-	return newClient(url.URL{Scheme: "https", Host: registryHost}, hc)
+	return newClient(url.URL{Scheme: "https"}, hc)
 }
 
 // WithCache returns a client that keeps the last good anonymous browse answer
@@ -328,6 +331,9 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 }
 
 func (c *Client) sendWith(ctx context.Context, method, path string, query url.Values, token string, payload []byte, limit int64, extra http.Header) (*http.Response, []byte, error) {
+	if c.base.Host == "" {
+		return nil, nil, fmt.Errorf("%w: %w", ErrUnreachable, endpoint.ErrUnavailable)
+	}
 	u := c.base
 	u.Path = path
 	u.RawQuery = query.Encode()

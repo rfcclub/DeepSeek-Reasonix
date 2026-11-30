@@ -9,12 +9,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"reasonix/internal/platform/endpoint"
 )
 
 // ErrShareAddress refuses an address the window does not own on a private
@@ -356,26 +357,11 @@ func (s *DeviceShare) setCloudStatus(status func() CloudRemoteStatus) {
 	s.mu.Unlock()
 }
 
-// CloudOffer draws a public, account-gated link for this Studio. The link
-// deliberately carries no token: a phone must sign in as the same owner, and
-// the platform checks that the target is currently online before connecting.
+// CloudOffer would draw the public, account-gated link a phone opens to reach
+// this Studio. That page lived on the retired upstream service, so it refuses
+// with endpoint.ErrUnavailable rather than hand out a link that leads nowhere.
 func (s *DeviceShare) CloudOffer() (CloudShareOffer, error) {
-	s.mu.Lock()
-	status := s.cloudStatus
-	s.mu.Unlock()
-	if status == nil {
-		return CloudShareOffer{}, errors.New("Internet remote access is not ready")
-	}
-	current := status()
-	if !current.Online || strings.TrimSpace(current.DeviceID) == "" {
-		return CloudShareOffer{}, errors.New("this Studio is not online for Internet remote access")
-	}
-	link := "https://reasonix.io/remote/?device=" + url.QueryEscape(current.DeviceID)
-	svg, err := QRSVG(link)
-	if err != nil {
-		return CloudShareOffer{}, err
-	}
-	return CloudShareOffer{URL: link, QR: svg}, nil
+	return CloudShareOffer{}, fmt.Errorf("remote access link: %w", endpoint.ErrUnavailable)
 }
 
 // Status reports what is open, what could be, and who is paired.

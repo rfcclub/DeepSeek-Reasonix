@@ -1,5 +1,5 @@
-// Package account is the client for id.reasonix.io, the identity provider the
-// forum, the crash dashboard and (later) the skill registry all share.
+// Package account is the client for the Reasonix identity provider the forum,
+// the crash dashboard and (later) the skill registry all share.
 //
 // Signing in uses the device flow: the client prints a short code the person
 // approves in their own browser. No embedded login form — a window without an
@@ -20,10 +20,8 @@ import (
 	"time"
 
 	"reasonix/internal/contract/provider"
+	"reasonix/internal/platform/endpoint"
 )
-
-// DefaultBaseURL is the identity provider every Reasonix service consumes.
-const DefaultBaseURL = "https://id.reasonix.io"
 
 // Poll outcomes the device flow reports in-band rather than as failures.
 var (
@@ -89,15 +87,13 @@ type Client struct {
 	HTTP      *http.Client
 }
 
-// New returns a client for baseURL, falling back to the shared provider.
+// New returns a client for baseURL. The upstream provider is retired, so an
+// empty baseURL leaves every call refusing with endpoint.ErrUnavailable.
 func New(baseURL, userAgent string, httpClient *http.Client) *Client {
-	if strings.TrimSpace(baseURL) == "" {
-		baseURL = DefaultBaseURL
-	}
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
-	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), UserAgent: userAgent, HTTP: httpClient}
+	return &Client{BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), UserAgent: userAgent, HTTP: httpClient}
 }
 
 // StartDevice opens a sign-in and returns the codes it is waiting on.
@@ -251,6 +247,9 @@ func (c *Client) doLimit(ctx context.Context, method, path, token string, body, 
 }
 
 func (c *Client) doHeaders(ctx context.Context, method, path string, headers map[string]string, body, out any, limit int64) error {
+	if c.BaseURL == "" {
+		return fmt.Errorf("account: %w", endpoint.ErrUnavailable)
+	}
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)

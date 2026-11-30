@@ -20,6 +20,7 @@ import (
 	"reasonix/internal/base/fileutil"
 	"reasonix/internal/base/netclient"
 	"reasonix/internal/contract/config"
+	"reasonix/internal/platform/endpoint"
 )
 
 // Each refusal is a different next step: a malformed version is the caller's,
@@ -54,9 +55,9 @@ type VersionNotes struct {
 var releaseVersion = regexp.MustCompile(`^v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z][0-9A-Za-z.]*)?)$`)
 
 // notesURL is where a release's notes live. It is built from a validated
-// version and the mirror constant, never from the catalog: the catalog only
+// version and the mirror base, never from the catalog: the catalog only
 // says whether notes exist, so it cannot aim this fetch anywhere.
-func notesURL(v string) string { return StudioMirror + "/studio/notes/" + v + ".md" }
+func notesURL(v string) string { return mirrorBase + "/studio/notes/" + v + ".md" }
 
 func notesVersion(version string) (string, error) {
 	m := releaseVersion.FindStringSubmatch(strings.TrimSpace(version))
@@ -188,6 +189,9 @@ func (s *notesState) fetch(rq notesRequest, key, url string, fl *notesFlight) {
 }
 
 func fetchNotes(ctx context.Context, c *http.Client, url, userAgent string) (string, error) {
+	if hostless(url) {
+		return "", fmt.Errorf("%w: %w", ErrNotesUnreachable, endpoint.ErrUnavailable)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotesUnreachable, err)

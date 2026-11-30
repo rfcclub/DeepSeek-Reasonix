@@ -19,9 +19,12 @@ import (
 	"reasonix/internal/base/netclient"
 	"reasonix/internal/contract/provider"
 	"reasonix/internal/contract/surface"
+	"reasonix/internal/platform/endpoint"
 )
 
-var endpoint = "https://crash.reasonix.io/v1"
+// uploadBase is where counters would be posted. It is empty: the upstream
+// collector is retired, so a post refuses with endpoint.ErrUnavailable.
+var uploadBase = ""
 
 var uploadSignals = map[string]bool{
 	"finish_reason": true, "empty_final": true, "provider_error": true,
@@ -338,11 +341,18 @@ func validCounter(c Counter) bool {
 }
 
 func (c *Client) post(ctx context.Context, path string, payload any) error {
+	return c.postTo(ctx, uploadBase, path, payload)
+}
+
+func (c *Client) postTo(ctx context.Context, base, path string, payload any) error {
+	if base == "" {
+		return fmt.Errorf("telemetry: %w", endpoint.ErrUnavailable)
+	}
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+path, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
