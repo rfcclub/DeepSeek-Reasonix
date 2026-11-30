@@ -1505,17 +1505,17 @@ func TestRenderTOMLPersistsSecretsSection(t *testing.T) {
 func TestRenderTOMLSystemPromptAppendix(t *testing.T) {
 	isolateUserConfigHome(t)
 	cfg := Default()
-	cfg.Agent.SystemPromptAppendix = "You are Rina, a backstage ops leader."
-	cfg.Agent.SystemPromptAppendixFile = "prompts/rina.md"
+	cfg.Agent.SystemPromptAppendix = "You are a test agent."
+	cfg.Agent.SystemPromptAppendixFile = "prompts/agent.md"
 
 	out := RenderTOML(cfg)
 	if !strings.Contains(out, `system_prompt_appendix = """`) {
 		t.Fatalf("rendered TOML should contain system_prompt_appendix:\n%s", out)
 	}
-	if !strings.Contains(out, "You are Rina, a backstage ops leader.") {
+	if !strings.Contains(out, "You are a test agent.") {
 		t.Fatalf("rendered TOML should contain the appendix content:\n%s", out)
 	}
-	if !strings.Contains(out, `system_prompt_appendix_file = "prompts/rina.md"`) {
+	if !strings.Contains(out, `system_prompt_appendix_file = "prompts/agent.md"`) {
 		t.Fatalf("rendered TOML should contain system_prompt_appendix_file:\n%s", out)
 	}
 }

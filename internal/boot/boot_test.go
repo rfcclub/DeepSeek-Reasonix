@@ -4485,7 +4485,7 @@ default_model = "test-model"
 
 [agent]
 system_prompt = "BASE PROMPT"
-system_prompt_appendix = "You are Rina, a backstage ops leader."
+system_prompt_appendix = "You are a test agent."
 
 [[providers]]
 name = "test-model"
@@ -4505,11 +4505,11 @@ api_key_env = "REASONIX_TEST_KEY_UNSET"
 	if !strings.Contains(sys, "BASE PROMPT") {
 		t.Fatalf("base prompt missing:\n%s", sys)
 	}
-	if !strings.Contains(sys, "You are Rina, a backstage ops leader.") {
+	if !strings.Contains(sys, "You are a test agent.") {
 		t.Fatalf("inline appendix missing from system message:\n%s", sys)
 	}
 	// Appendix must come after the base prompt.
-	if strings.Index(sys, "You are Rina") < strings.Index(sys, "BASE PROMPT") {
+	if strings.Index(sys, "You are a test agent") < strings.Index(sys, "BASE PROMPT") {
 		t.Fatalf("appendix should follow the base prompt:\n%s", sys)
 	}
 }
@@ -4544,7 +4544,7 @@ api_key_env = "REASONIX_TEST_KEY_UNSET"
 		t.Fatalf("base prompt missing:\n%s", sys)
 	}
 	// No appendix content should be present.
-	if strings.Contains(sys, "You are Rina") {
+	if strings.Contains(sys, "You are a test agent") {
 		t.Fatalf("unexpected appendix content in system message:\n%s", sys)
 	}
 }
@@ -4559,13 +4559,13 @@ func TestBuildSystemPromptAppendixEmptyWhitespaceFile(t *testing.T) {
 	// cache-stable system prompt. Build once with the whitespace file, then
 	// rewrite the config to drop the appendix and confirm the prompt is byte-
 	// identical (trimmed) to the appendix-less build.
-	writeFile(t, dir, "prompts/rina.md", "   \n\t\n  ")
+	writeFile(t, dir, "prompts/agent.md", "   \n\t\n  ")
 	writeFile(t, dir, "reasonix.toml", `
 default_model = "test-model"
 
 [agent]
 system_prompt = "BASE PROMPT"
-system_prompt_appendix_file = "prompts/rina.md"
+system_prompt_appendix_file = "prompts/agent.md"
 
 [[providers]]
 name = "test-model"
@@ -4616,13 +4616,13 @@ func TestBuildSystemPromptAppendixFile(t *testing.T) {
 	dir := robustTempDir(t)
 	t.Chdir(dir)
 
-	writeFile(t, dir, "prompts/rina.md", "# Rina Identity\nYou are Rina Rooth, Backstage FreeOps Leader.")
+	writeFile(t, dir, "prompts/agent.md", "# Agent Identity\nYou are a test agent.")
 	writeFile(t, dir, "reasonix.toml", `
 default_model = "test-model"
 
 [agent]
 system_prompt = "BASE PROMPT"
-system_prompt_appendix_file = "prompts/rina.md"
+system_prompt_appendix_file = "prompts/agent.md"
 
 [[providers]]
 name = "test-model"
@@ -4639,10 +4639,10 @@ api_key_env = "REASONIX_TEST_KEY_UNSET"
 	defer ctrl.Close()
 
 	sys := systemMessage(ctrl.History())
-	if !strings.Contains(sys, "You are Rina Rooth, Backstage FreeOps Leader.") {
+	if !strings.Contains(sys, "You are a test agent.") {
 		t.Fatalf("file appendix content missing from system message:\n%s", sys)
 	}
-	if strings.Index(sys, "Rina Rooth") < strings.Index(sys, "BASE PROMPT") {
+	if strings.Index(sys, "test agent") < strings.Index(sys, "BASE PROMPT") {
 		t.Fatalf("file appendix should follow the base prompt:\n%s", sys)
 	}
 }
