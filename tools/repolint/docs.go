@@ -143,11 +143,11 @@ func checkDocMetadata(rel string, lines []string, rules []ownerRule) []Finding {
 	var problems []string
 	rule, owned := ownersOf(rules, rel)
 	switch {
-	case !owned || len(rule.owners) < 2:
-		problems = append(problems, "no CODEOWNERS rule names a primary and a backup for this path")
-	case meta["owner"] != rule.owners[0] || meta["backup"] != rule.owners[1]:
+	case !owned || !validOwners(rule.owners):
+		problems = append(problems, "no CODEOWNERS rule names an owner for this path")
+	case meta["owner"] != rule.owners[0] || meta["backup"] != backupOf(rule):
 		problems = append(problems, fmt.Sprintf("owner/backup %s/%s differ from CODEOWNERS line %d (%s %s)",
-			meta["owner"], meta["backup"], rule.line, rule.owners[0], rule.owners[1]))
+			meta["owner"], meta["backup"], rule.line, rule.owners[0], backupOf(rule)))
 	}
 	if !slices.Contains(docStatuses, meta["status"]) {
 		problems = append(problems, fmt.Sprintf("status %q is not one of %v", meta["status"], docStatuses))

@@ -66,19 +66,40 @@ func TestOwnerPatternFollowsCodeOwnersAnchoring(t *testing.T) {
 	}
 }
 
-func TestCodeOwnersNeedsALivePathAndTwoPeople(t *testing.T) {
+// A single maintainer may own a path alone; naming two owners still needs two
+// different people, and a rule must name someone and route a live path.
+func TestCodeOwnersNeedsALivePathAndDistinctOwners(t *testing.T) {
 	root := docRepo(t, map[string]string{
-		".github/CODEOWNERS": "* @a @b\n/docs/ @a\n/gone.yml @a @b\n/kept.md @a @a\n",
+		".github/CODEOWNERS": "* @a @b\n/docs/ @a\n/gone.yml @a @b\n/kept.md @a @a\n/none.md\n/three.md @a @b @c\n",
 		"docs/x.md":          "x",
 		"kept.md":            "x",
+		"none.md":            "x",
+		"three.md":           "x",
 	})
 	got := ruleFindings(checkCodeOwners(root), ruleCodeOwners)
 	lines := map[int]bool{}
 	for _, f := range got {
 		lines[f.Line] = true
 	}
-	if len(got) != 3 || !lines[2] || !lines[3] || !lines[4] {
-		t.Fatalf("findings = %+v, want the single owner (2), the dead path (3) and the repeated owner (4)", got)
+	if len(got) != 4 || lines[2] || !lines[3] || !lines[4] || !lines[5] || !lines[6] {
+		t.Fatalf("findings = %+v, want the dead path (3), the repeated owner (4), no owner (5) and three owners (6); a sole owner (2) is fine", got)
+	}
+}
+
+func TestASoleOwnerIsAlsoTheDocumentBackup(t *testing.T) {
+	header := func(owner, backup string) string {
+		return "---\nowner: " + owner + "\nbackup: " + backup + "\nstatus: active\nreviewed: 2026-09-17\n---\n# T\n"
+	}
+	root := docRepo(t, map[string]string{
+		".github/CODEOWNERS": "* @a\n",
+		"docs/good.md":       header("@a", "@a"),
+		"docs/other.md":      header("@a", "@b"),
+		"README.md":          "# Landing page, owned through CODEOWNERS only\n",
+		"REASONIX.md":        "# Read by a model verbatim\n",
+	})
+	got := ruleFindings(checkDocs(root), ruleDocOwner)
+	if len(got) != 1 || got[0].File != "docs/other.md" {
+		t.Fatalf("findings = %+v, want only docs/other.md: a sole owner is named as both owner and backup", got)
 	}
 }
 

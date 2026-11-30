@@ -79,9 +79,9 @@ func ownerPattern(pattern string) *regexp.Regexp {
 	return regexp.MustCompile(prefix + b.String() + suffix)
 }
 
-// checkCodeOwners holds every rule to a path that exists and to a primary and
-// a backup who are two different people. A rule for a deleted file routes
-// nothing, and reading it tells a newcomer the file is still owned.
+// checkCodeOwners holds every rule to a path that exists and to a sole owner,
+// or a primary and a backup who are two different people. A rule for a deleted
+// file routes nothing, and reading it tells a newcomer the file is still owned.
 func checkCodeOwners(root string) []Finding {
 	rules, err := loadOwnerRules(root)
 	if err != nil {
@@ -90,9 +90,9 @@ func checkCodeOwners(root string) []Finding {
 	paths, err := repoFiles(root)
 	var out []Finding
 	for _, r := range rules {
-		if len(r.owners) < 2 || r.owners[0] == r.owners[1] {
+		if !validOwners(r.owners) {
 			out = append(out, Finding{codeownersPath, r.line, ruleCodeOwners,
-				fmt.Sprintf("%s names %v; a rule needs a primary and a different backup", r.pattern, r.owners), 1})
+				fmt.Sprintf("%s names %v; a rule needs a sole owner, or a primary and a different backup", r.pattern, r.owners), 1})
 		}
 		if err == nil && !anyMatch(r.match, paths) {
 			out = append(out, Finding{codeownersPath, r.line, ruleCodeOwners,
@@ -100,6 +100,24 @@ func checkCodeOwners(root string) []Finding {
 		}
 	}
 	return out
+}
+
+func validOwners(owners []string) bool {
+	switch len(owners) {
+	case 1:
+		return true
+	case 2:
+		return owners[0] != owners[1]
+	}
+	return false
+}
+
+// backupOf is the rule's second owner, or its sole owner when it has one.
+func backupOf(r ownerRule) string {
+	if len(r.owners) == 1 {
+		return r.owners[0]
+	}
+	return r.owners[1]
 }
 
 func anyMatch(re *regexp.Regexp, paths []string) bool {

@@ -1,6 +1,6 @@
 ---
-owner: @SivanCola
-backup: @esengine
+owner: @rfcclub
+backup: @rfcclub
 status: active
 reviewed: 2026-11-30
 ---
