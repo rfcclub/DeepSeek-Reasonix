@@ -25,6 +25,8 @@ type tuiFlags struct {
 	maxSteps         *int
 	addDirs          []string
 	allowedValues    []string
+	// attach drives a runtime of a running serve hub instead of a local kernel.
+	attach, tokenFile, runtime *string
 }
 
 func newTUIFlags() *tuiFlags {
@@ -48,6 +50,9 @@ func newTUIFlags() *tuiFlags {
 	fs.StringArrayVar(&f.addDirs, "add-dir", nil, "allow tool access to an additional directory (repeatable)")
 	fs.StringArrayVar(&f.allowedValues, "allowed-tools", nil, "comma or space-separated permission rules to allow")
 	fs.StringArrayVar(&f.allowedValues, "allowedTools", nil, "alias for --allowed-tools")
+	f.attach = fs.String("attach", "", "drive a runtime of a running `reasonix serve` at this URL instead of a local session")
+	f.tokenFile = fs.String("token-file", "", "with --attach: read the serve token from this file (else REASONIX_ATTACH_TOKEN)")
+	f.runtime = fs.String("runtime", "", "with --attach: the runtime id to drive (default: the one for this workspace)")
 	return f
 }
 

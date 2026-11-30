@@ -35,6 +35,9 @@ func runTUI(args []string, version string) int {
 	if code, ok := parseCommandFlags(f.fs, normalizeOptionalResumeArg(args)); !ok {
 		return code
 	}
+	if strings.TrimSpace(*f.attach) != "" {
+		return runTUIAttach(f, version)
+	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		if hint := minttyHint(os.Stdin, os.Stdout, onCygwinPty); hint != "" {
 			fmt.Fprint(os.Stderr, hint)
