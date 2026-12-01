@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -89,9 +90,15 @@ func readAttachToken(tokenFile string, getenv func(string) string) (string, erro
 	return "", fmt.Errorf("--attach needs the serve token: pass --token-file or set %s", attachTokenEnv)
 }
 
-// pickAttachRuntime chooses the runtime to drive: the named one, else the one
-// serving this workspace, else the only one open.
-func pickAttachRuntime(list []serve.RuntimeView, want, root string) (serve.RuntimeView, error) {
+// errAttachNoRuntimeForRoot tells the caller to open a runtime for the folder
+// it named, instead of driving whatever runtime happens to be open.
+var errAttachNoRuntimeForRoot = errors.New("no runtime serves this folder")
+
+// selectAttachRuntime chooses the runtime to drive: the named one, else the one
+// serving this workspace, else the home runtime (the first one the hub opened).
+// A requested folder that no runtime serves is never replaced by another folder;
+// the caller opens one instead.
+func selectAttachRuntime(list []serve.RuntimeView, want, root string) (serve.RuntimeView, error) {
 	if want != "" {
 		for _, rt := range list {
 			if rt.ID == want {
@@ -106,14 +113,56 @@ func pickAttachRuntime(list []serve.RuntimeView, want, root string) (serve.Runti
 				return rt, nil
 			}
 		}
+		return serve.RuntimeView{}, errAttachNoRuntimeForRoot
 	}
-	switch len(list) {
-	case 0:
+	if len(list) == 0 {
 		return serve.RuntimeView{}, errors.New("the server has no runtime open")
-	case 1:
-		return list[0], nil
 	}
-	return serve.RuntimeView{}, fmt.Errorf("several runtimes are open; pick one with --runtime%s", describeRuntimes(list))
+	return list[0], nil
+}
+
+// openAttachRuntime asks the hub to open a runtime for root and returns it.
+func openAttachRuntime(ctx context.Context, client *http.Client, server, root string) (serve.RuntimeView, error) {
+	body, err := json.Marshal(serve.OpenRequest{Root: root})
+	if err != nil {
+		return serve.RuntimeView{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+"/runtimes", bytes.NewReader(body))
+	if err != nil {
+		return serve.RuntimeView{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return serve.RuntimeView{}, fmt.Errorf("opening a runtime for %s: %w", root, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return serve.RuntimeView{}, &attachHTTPError{Status: resp.StatusCode, Body: strings.TrimSpace(string(body))}
+	}
+	var rt serve.RuntimeView
+	if err := json.NewDecoder(resp.Body).Decode(&rt); err != nil {
+		return serve.RuntimeView{}, fmt.Errorf("reading the runtime the server opened: %w", err)
+	}
+	if strings.TrimSpace(rt.ID) == "" {
+		return serve.RuntimeView{}, fmt.Errorf("the server opened a runtime for %s without an id", root)
+	}
+	return rt, nil
+}
+
+// resolveAttachRuntime selects an open runtime for want/root, opening one for
+// root when the hub has none.
+func resolveAttachRuntime(ctx context.Context, client *http.Client, server, want, root string) (serve.RuntimeView, error) {
+	list, err := fetchAttachRuntimes(ctx, client, server)
+	if err != nil {
+		return serve.RuntimeView{}, fmt.Errorf("listing runtimes on %s: %w", server, err)
+	}
+	rt, err := selectAttachRuntime(list, want, root)
+	if errors.Is(err, errAttachNoRuntimeForRoot) {
+		return openAttachRuntime(ctx, client, server, root)
+	}
+	return rt, err
 }
 
 func describeRuntimes(list []serve.RuntimeView) string {
@@ -207,11 +256,7 @@ func runTUIAttach(f *tuiFlags, version string) int {
 	root, _ := workspaceRootForDir(*f.dir)
 	client := newAttachHTTPClient(token)
 	ctx := context.Background()
-	list, err := fetchAttachRuntimes(ctx, client, server)
-	if err != nil {
-		return fail(fmt.Errorf("listing runtimes on %s: %w", server, err))
-	}
-	rt, err := pickAttachRuntime(list, strings.TrimSpace(*f.runtime), root)
+	rt, err := resolveAttachRuntime(ctx, client, server, strings.TrimSpace(*f.runtime), root)
 	if err != nil {
 		return fail(err)
 	}
