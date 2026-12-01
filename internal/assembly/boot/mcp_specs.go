@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"reasonix/internal/contract/config"
+	"reasonix/internal/ext/mcplaunch"
 	"reasonix/internal/ext/plugin"
 	"reasonix/internal/ext/pluginspec"
 )
@@ -66,7 +67,7 @@ func resolveMCPSpecs(opts Options, cfg *config.Config, root string, specOptions 
 		pluginspec.ApplyIsolation(&extra[i], root, specOptions)
 	}
 
-	configured := withoutSpecs(pluginspec.ForRootWithOptions(autoStart, root, specOptions), extra)
+	configured := configuredSpecs(autoStart, extra, opts, root, specOptions)
 	if opts.Stderr != nil {
 		for i := range configured {
 			configured[i].Stderr = opts.Stderr
@@ -76,6 +77,56 @@ func resolveMCPSpecs(opts Options, cfg *config.Config, root string, specOptions 
 		}
 	}
 	return mcpSpecPlan{configured: configured, extra: extra, enabled: enabled, alwaysLoad: alwaysLoad, autoConnect: autoConnect}
+}
+
+// configuredSpecs maps the enabled entries to specs. A daemon-level server is
+// translated against the daemon's own root, not the runtime's: the hub hands
+// one process to every runtime, and a spec that named the first runtime's
+// folder, state directory and launch manager would make the second runtime's
+// ToolsForSpec refuse that client and start a duplicate.
+func configuredSpecs(autoStart []config.PluginEntry, extra []plugin.Spec, opts Options, root string, specOptions pluginspec.Options) []plugin.Spec {
+	var identity, project []config.PluginEntry
+	for _, e := range autoStart {
+		if e.IdentityScoped() {
+			identity = append(identity, e)
+			continue
+		}
+		project = append(project, e)
+	}
+	specs := pluginspec.ForRootWithOptions(project, root, specOptions)
+	if len(identity) > 0 {
+		daemonRoot := daemonSpecRoot(opts, root)
+		specs = append(specs, pluginspec.ForRootWithOptions(identity, daemonRoot, daemonSpecOptions(daemonRoot, specOptions))...)
+	}
+	// A server the host session named wins over the config entry of the same
+	// name, as it always has; without this the name would register twice.
+	return withoutSpecs(specs, extra)
+}
+
+// daemonSpecRoot is the folder an identity server is described against. The
+// daemon's home is where the process belongs — it outlives every project — and
+// falling back to the runtime root keeps a single-runtime build unchanged when
+// the caller named no home.
+func daemonSpecRoot(opts Options, root string) string {
+	if home := strings.TrimSpace(opts.roots().Home()); home != "" {
+		return home
+	}
+	return root
+}
+
+// daemonSpecOptions keeps the launch policy of a runtime but re-anchors what
+// points at a folder — the launch manager, the workspace guard and the state
+// tree — onto the daemon root, so two runtimes describe one process.
+func daemonSpecOptions(daemonRoot string, specOptions pluginspec.Options) pluginspec.Options {
+	out := specOptions
+	if daemonRoot == "" {
+		return out
+	}
+	out.LaunchManager = mcplaunch.ForWorkspace(daemonRoot, daemonRoot)
+	out.WritableRoots = []string{daemonRoot}
+	out.WriterRoots = []string{daemonRoot}
+	out.ForbidReadRoots = nil
+	return out
 }
 
 // splitPlanByScope separates the servers the daemon owns from the ones this

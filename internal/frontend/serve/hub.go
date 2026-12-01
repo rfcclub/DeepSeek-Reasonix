@@ -25,6 +25,7 @@ import (
 	"reasonix/internal/contract/event"
 	"reasonix/internal/contract/provider"
 	"reasonix/internal/contract/surface"
+	"reasonix/internal/ext/plugin"
 	"reasonix/internal/platform/notify"
 	"reasonix/internal/platform/update"
 	"reasonix/internal/session/control"
@@ -80,9 +81,16 @@ type Hub struct {
 	// and a per-runtime cache would be cold on exactly the read a switch waits on.
 	wallets *billing.Store
 	// stance is the Ask/Auto/YOLO posture every pane this hub opens starts in.
-	stance  *approvalStance
-	changes *Broadcaster
-	muxes   *eventMuxes
+	stance *approvalStance
+	// identityHost owns the servers declared `scope = "identity"`. One for the
+	// daemon, handed to every runtime, closed only by Shutdown; see
+	// hub_identity.go.
+	identityHost *plugin.Host
+	// ownsIdentityHost records whether this hub created the host (and must
+	// close it) or adopted one the host assembled and keeps.
+	ownsIdentityHost bool
+	changes          *Broadcaster
+	muxes            *eventMuxes
 	// dispatch remembers the panes a task was handed to; see dispatch.go.
 	dispatch dispatchBook
 }
@@ -204,6 +212,11 @@ type HubOptions struct {
 	// Share is the window's door for paired devices. Nil leaves its routes
 	// unregistered: a networked server has no window to open one from.
 	Share *DeviceShare
+	// IdentityHost is a plugin host the caller built and already registered the
+	// daemon-level servers on — the serve frontend assembles its first pane
+	// before this hub exists. Set, the hub adopts it for every runtime and
+	// leaves closing it to the caller; nil, the hub creates one and owns it.
+	IdentityHost *plugin.Host
 }
 
 // NewHub returns an empty hub. Adopt or Open publishes the first runtime.
@@ -221,6 +234,10 @@ func NewHub(opts HubOptions) *Hub {
 		stance:   &approvalStance{},
 		changes:  NewBroadcaster(),
 		muxes:    newEventMuxes(),
+		// Created with the hub, before any runtime: the daemon's identity does
+		// not wait for a conversation to open.
+		identityHost:     newIdentityHost(opts.IdentityHost),
+		ownsIdentityHost: opts.IdentityHost == nil,
 	}
 }
 
@@ -249,6 +266,7 @@ func (h *Hub) Adopt(srv *Server, bc *Broadcaster) (*Runtime, error) {
 	srv.stance = h.stance
 	srv.page = h.opts.Page
 	srv.resolver = h.opts.ProviderResolver
+	srv.identityHost = h.IdentityHost()
 	srv.siblings = h.sameRootServers
 	// A posture the person named is the one every later pane inherits until
 	// someone changes it on the composer. A default is read per folder, so each
@@ -350,9 +368,13 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 	}
 	bc := NewBroadcaster()
 	paneSink := h.decorateSink(bc)
+	// The daemon's identity host, read once: every rebuild of this pane must
+	// reach the same processes, and a pane built after Shutdown gets none.
+	identityHost := h.IdentityHost()
 	build := func(model string, fallback bool) (*boot.BuildResult, error) {
 		opts := boot.Options{
 			AgentComposition:         req.AgentComposition,
+			IdentityHost:             identityHost,
 			Composition:              binding,
 			ComputerDriver:           h.opts.ComputerDriver,
 			Model:                    strings.TrimSpace(model),
@@ -395,6 +417,7 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 		srv.branchModelFallback = savedModel
 	}
 	srv.SetPaneSink(paneSink)
+	srv.identityHost = identityHost
 	srv.AdoptRuntime(built)
 	h.share(srv)
 	srv.resolver = h.opts.ProviderResolver

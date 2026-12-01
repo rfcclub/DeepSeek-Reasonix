@@ -54,9 +54,12 @@ func (h *Hub) Close(id string) error {
 	return nil
 }
 
-// Shutdown closes every runtime, newest first.
+// Shutdown closes every runtime, newest first, and then the daemon's own
+// identity host. Order matters: a runtime closing is a conversation ending,
+// and the identity outlives every one of them.
 func (h *Hub) Shutdown() {
 	defer h.closeLegacyListings()
+	defer h.closeIdentityHost()
 	for _, view := range h.List() {
 		if err := h.Close(view.ID); err != nil {
 			slog.Warn("serve: close runtime", "id", view.ID, "err", err)

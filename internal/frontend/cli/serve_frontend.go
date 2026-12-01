@@ -22,6 +22,7 @@ import (
 	"reasonix/internal/contract/event"
 	"reasonix/internal/contract/surface"
 	"reasonix/internal/ext/mcpsetup"
+	"reasonix/internal/ext/plugin"
 	"reasonix/internal/frontend/serve"
 	"reasonix/internal/frontend/termrender"
 	"reasonix/internal/platform/telemetry"
@@ -378,6 +379,12 @@ func runServeWithOptions(args []string, opts serveRunOptions) int {
 	// The loopback-only provider setup surface stores the missing credential and
 	// rebuilds this controller in place before the normal web UI is exposed.
 	paneSink := reporter.Wrap(bc)
+	// The daemon's identity servers belong to one host for the whole server,
+	// not to whichever conversation opened first. It is made here, before the
+	// first pane, so that pane and every runtime the hub opens later reach the
+	// same processes.
+	identityHost := plugin.NewHost()
+	defer identityHost.Close()
 	ctrl, err := setupProfileWithOverrides(ctx, *model, *maxSteps, false, paneSink, profile, cliBuildOverrides{
 		AgentComposition: freshCompositionName(*agentComposition, resumeSession), Composition: resumedComposition(resumeSession),
 		NativeSurfaces: true,
@@ -386,6 +393,7 @@ func runServeWithOptions(args []string, opts serveRunOptions) int {
 		WorkspaceRoot: workspaceRoot,
 		Version:       opts.version, OnSessionRecovered: cliSessionRecoveredHandler(leases),
 		ProviderResolver: providerResolver,
+		IdentityHost:     identityHost,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, i18n.M.ErrorPrefix, err)
@@ -414,7 +422,7 @@ func runServeWithOptions(args []string, opts serveRunOptions) int {
 
 	// A hub, so this frontend drives several sessions at once the way the studio
 	// window does. The session this command was started for is the first pane.
-	hub := serve.NewHub(serve.HubOptions{Serve: serveCfg, NativeSurfaces: true, DecorateSink: reporter.Wrap, ProviderResolver: providerResolver, Page: pageOrWarn(*page)})
+	hub := serve.NewHub(serve.HubOptions{Serve: serveCfg, NativeSurfaces: true, DecorateSink: reporter.Wrap, ProviderResolver: providerResolver, Page: pageOrWarn(*page), IdentityHost: identityHost})
 	adoptFirstPane(hub, ctrl, bc, paneSink, serveCfg, leases)
 	return runServeFrontend(ctrl, hub, serveCfg, serveFrontendOptions{
 		command: opts.command, address: *addr,
