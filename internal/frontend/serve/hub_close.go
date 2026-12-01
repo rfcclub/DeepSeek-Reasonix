@@ -23,6 +23,7 @@ func (h *Hub) Close(id string) error {
 	h.mu.Unlock()
 	defer h.treeChanged()
 	defer h.muxes.paneClosed(id)
+	defer h.forgetPaneSink(id)
 
 	if rt.Local() {
 		rt.Server.preparations.close()
@@ -48,6 +49,9 @@ func (h *Hub) Close(id string) error {
 		slog.Warn("serve: snapshot before closing runtime", "id", id, "err", err)
 	}
 	rt.Server.Controller().Close()
+	// The conversation is over; the folder's servers stay while another pane
+	// still works in it.
+	h.releaseProjectHost(rt.projectRoot)
 	if rt.leases != nil {
 		rt.leases.Release()
 	}
@@ -60,6 +64,7 @@ func (h *Hub) Close(id string) error {
 func (h *Hub) Shutdown() {
 	defer h.closeLegacyListings()
 	defer h.closeIdentityHost()
+	defer h.closeProjectHosts()
 	for _, view := range h.List() {
 		if err := h.Close(view.ID); err != nil {
 			slog.Warn("serve: close runtime", "id", view.ID, "err", err)

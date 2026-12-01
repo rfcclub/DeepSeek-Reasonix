@@ -101,6 +101,17 @@ type Server struct {
 	// extension switch rebuilds this pane, and a rebuild that did not receive
 	// it would start a second mesh process inside this conversation.
 	identityHost *plugin.Host
+	// projectHost is this folder's plugin host, set by the hub, and
+	// projectHostRoot names the folder it belongs to. A rebuild reuses it for
+	// the same root; a pane that moved folders must not reach through it,
+	// because those servers belong to the folder it left.
+	projectHost     *plugin.Host
+	projectHostRoot string
+	// identityNotices is where a rebuild announces the daemon-level servers'
+	// state, set by the hub. Each build would otherwise install its own pane
+	// sink on a host that outlives it, and the last pane to build would be the
+	// only one told.
+	identityNotices event.Sink
 	// viewers counts the clients attached to this pane's event stream, and
 	// viewed is told when the count leaves zero. The idle sweep reads the count;
 	// the hub uses the callback to move the pane's clock.

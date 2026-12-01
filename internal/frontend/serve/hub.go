@@ -90,8 +90,14 @@ type Hub struct {
 	// ownsIdentityHost records whether this hub created the host (and must
 	// close it) or adopted one the host assembled and keeps.
 	ownsIdentityHost bool
-	changes          *Broadcaster
-	muxes            *eventMuxes
+	// projectHosts holds one plugin host per project folder, reference-counted
+	// by the runtimes open on it; see hub_project_hosts.go.
+	projectHosts map[string]*projectHost
+	// paneSinks is where each open pane's notices go, keyed by runtime id. The
+	// daemon's own announcements reach all of them; see hub_identity_sink.go.
+	paneSinks map[string]event.Sink
+	changes   *Broadcaster
+	muxes     *eventMuxes
 	// dispatch remembers the panes a task was handed to; see dispatch.go.
 	dispatch dispatchBook
 }
@@ -140,6 +146,9 @@ type Runtime struct {
 	handler http.Handler
 	leases  *control.SessionLeaseKeeper
 	stop    context.CancelFunc
+	// projectRoot is the folder whose project host this pane holds a claim on;
+	// empty for a remote pane, which has no plugin servers here.
+	projectRoot string
 	// activity is when this pane last had a subscriber, a turn or queued
 	// input; the idle sweep reads it. Guarded because a subscriber attaches
 	// from an HTTP handler while the sweep runs on its own clock.
@@ -231,7 +240,7 @@ func NewHub(opts HubOptions) *Hub {
 	if opts.NotesTransport != nil {
 		notes = update.NotesReaderOver(&http.Client{Transport: opts.NotesTransport}, opts.NotesDir)
 	}
-	return &Hub{
+	h := &Hub{
 		notes:    notes,
 		runtimes: map[string]*Runtime{},
 		opts:     opts,
@@ -244,7 +253,14 @@ func NewHub(opts HubOptions) *Hub {
 		// not wait for a conversation to open.
 		identityHost:     newIdentityHost(opts.IdentityHost),
 		ownsIdentityHost: opts.IdentityHost == nil,
+		// One host per folder, made when the folder's first runtime opens.
+		projectHosts: map[string]*projectHost{},
+		paneSinks:    map[string]event.Sink{},
 	}
+	// The daemon's host announces to every open pane, not to whichever one
+	// built last — and it can speak before the first conversation exists.
+	h.identityHost.SetStatusSink(identityFanout{hub: h})
+	return h
 }
 
 // AuthToken and AuthMode report the gate every runtime shares, so a host still
@@ -273,6 +289,7 @@ func (h *Hub) Adopt(srv *Server, bc *Broadcaster) (*Runtime, error) {
 	srv.page = h.opts.Page
 	srv.resolver = h.opts.ProviderResolver
 	srv.identityHost = h.IdentityHost()
+	srv.identityNotices = identityFanout{hub: h}
 	srv.siblings = h.sameRootServers
 	// A posture the person named is the one every later pane inherits until
 	// someone changes it on the composer. A default is read per folder, so each
@@ -295,6 +312,9 @@ func (h *Hub) Adopt(srv *Server, bc *Broadcaster) (*Runtime, error) {
 		}
 		return nil, err
 	}
+	// The first pane was built before this hub existed; its sink is still the
+	// one still-open conversations see the daemon's notices on.
+	h.rememberPaneSink(rt.ID, srv.rebuildSink())
 	return rt, nil
 }
 
@@ -377,10 +397,22 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 	// The daemon's identity host, read once: every rebuild of this pane must
 	// reach the same processes, and a pane built after Shutdown gets none.
 	identityHost := h.IdentityHost()
+	// The folder's own servers live on a host per root, so two conversations
+	// in one folder do not each start a copy. Acquired before the build and
+	// released below unless a runtime ends up holding the claim.
+	sharedHost := h.acquireProjectHost(root)
+	kept := false
+	defer func() {
+		if !kept {
+			h.releaseProjectHost(root)
+		}
+	}()
 	build := func(model string, fallback bool) (*boot.BuildResult, error) {
 		opts := boot.Options{
 			AgentComposition:         req.AgentComposition,
 			IdentityHost:             identityHost,
+			IdentitySink:             identityFanout{hub: h},
+			SharedHost:               sharedHost,
 			Composition:              binding,
 			ComputerDriver:           h.opts.ComputerDriver,
 			Model:                    strings.TrimSpace(model),
@@ -424,6 +456,10 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 	}
 	srv.SetPaneSink(paneSink)
 	srv.identityHost = identityHost
+	// A rebuild (model, effort, extension) has to reach the folder's running
+	// servers; left nil, the switch would build and close a private host.
+	srv.projectHost, srv.projectHostRoot = sharedHost, root
+	srv.identityNotices = identityFanout{hub: h}
 	srv.AdoptRuntime(built)
 	h.share(srv)
 	srv.resolver = h.opts.ProviderResolver
@@ -457,7 +493,7 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 		leases.Release()
 		return nil, err
 	}
-	rt := &Runtime{ID: h.nextID(), Root: root, Server: srv, Events: bc, leases: leases}
+	rt := &Runtime{ID: h.nextID(), Root: root, Server: srv, Events: bc, leases: leases, projectRoot: root}
 	// Before publishing: Close reads rt.stop, and a pane must not be reachable
 	// before the fields its teardown depends on are set.
 	h.adoptHostDecisions(rt)
@@ -469,6 +505,9 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 		leases.Release()
 		return nil, err
 	}
+	// Where the daemon's notices go while this pane is open.
+	h.rememberPaneSink(rt.ID, paneSink)
+	kept = true
 	return rt, nil
 }
 

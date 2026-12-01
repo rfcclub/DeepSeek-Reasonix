@@ -5,10 +5,21 @@ import (
 	"time"
 
 	"reasonix/internal/contract/config"
+	"reasonix/internal/contract/event"
 	"reasonix/internal/ext/mcplaunch"
 	"reasonix/internal/ext/plugin"
 	"reasonix/internal/ext/pluginspec"
 )
+
+// identityStatusSink picks where the daemon-level servers announce. The caller
+// that owns the host decides — its sink outlives this build — and a build with
+// no such caller keeps announcing to its own controller's sink.
+func identityStatusSink(opts Options) event.Sink {
+	if opts.IdentitySink != nil {
+		return opts.IdentitySink
+	}
+	return opts.Sink
+}
 
 // mcpSpecPlan is what a build resolves about MCP servers before any process is
 // touched: the configured and host-session specs, the names config has

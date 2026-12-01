@@ -16,6 +16,7 @@ import (
 	"reasonix/internal/base/fileutil"
 	"reasonix/internal/contract/config"
 	"reasonix/internal/contract/surface"
+	"reasonix/internal/ext/plugin"
 	"reasonix/internal/platform/worktree"
 	"reasonix/internal/session/control"
 )
@@ -240,7 +241,7 @@ func (s *Server) statsSurface() surface.Surface { return s.surface.Or(surface.Se
 // process working directory and sessions fall back to the global dir, so the
 // switch would quietly serve another project's conversations.
 func (s *Server) rebuildOptions(cur control.SessionAPI, ref string) boot.Options {
-	opts := boot.Options{Model: ref, Sink: s.rebuildSink(), NativeSurfaces: true, Stderr: os.Stderr, AppendixFile: os.Getenv(boot.AppendixFileEnv), StatsSource: s.statsSurface(), FeedbackSurface: feedbackSurface(s.statsSurface()), AccountsURL: accountsBaseURL(), ProviderResolver: s.resolver, IdentityHost: s.identityHost, CleanupPendingReconciler: BackgroundCleanupReconciler}
+	opts := boot.Options{Model: ref, Sink: s.rebuildSink(), NativeSurfaces: true, Stderr: os.Stderr, AppendixFile: os.Getenv(boot.AppendixFileEnv), StatsSource: s.statsSurface(), FeedbackSurface: feedbackSurface(s.statsSurface()), AccountsURL: accountsBaseURL(), ProviderResolver: s.resolver, IdentityHost: s.identityHost, IdentitySink: s.identityNotices, CleanupPendingReconciler: BackgroundCleanupReconciler}
 	opts.DiagnosticSink = s.diagnosticSink()
 	if s.lastBuild != nil {
 		opts.ComputerDriver = s.lastBuild.ComputerDriver
@@ -251,6 +252,7 @@ func (s *Server) rebuildOptions(cur control.SessionAPI, ref string) boot.Options
 	opts.NativeSurfaces = cur.NativeSurfaces()
 	opts.AgentPreset = cur.AgentPreset()
 	opts.WorkspaceRoot, opts.SessionDir = cur.WorkspaceRoot(), cur.SessionDir()
+	opts.SharedHost = s.projectHostFor(opts.WorkspaceRoot)
 	// Keep the logical session's private temporary directory across the rebuild.
 	if ctrl, ok := cur.(*control.Controller); ok && ctrl != nil {
 		opts.Composition = ctrl.CompositionBinding()
@@ -261,6 +263,17 @@ func (s *Server) rebuildOptions(cur control.SessionAPI, ref string) boot.Options
 	}
 	opts.RuntimeReload = s.reuseFromLastBuild()
 	return opts
+}
+
+// projectHostFor returns the folder's shared host, and only for the folder it
+// belongs to. A pane that changed workspace builds its replacement with no
+// shared host at all: boot then makes the new folder its own, closed with that
+// controller, and the servers of the folder it left are none of its business.
+func (s *Server) projectHostFor(root string) *plugin.Host {
+	if s.projectHost == nil || root != s.projectHostRoot {
+		return nil
+	}
+	return s.projectHost
 }
 
 // reloadOptions is the opposite of a switch. A switch reuses the running

@@ -55,9 +55,10 @@ func (b *builder) wireMCP() error {
 		t.configSpecs, t.mcpSchemaKnown = registerMCPTools(b.ctx, t.host, t.reg, projPlan, b.sink)
 	}
 	// Identity servers are registered here so the runtime's tools point at them,
-	// but their processes belong to the daemon: this build never closes them.
+	// but their processes belong to the daemon: this build never closes them,
+	// and the sink that announces their state is the caller's, not this pane's.
 	if len(idPlan.configured) > 0 {
-		t.identHost.SetStatusSink(opts.Sink)
+		t.identHost.SetStatusSink(identityStatusSink(opts))
 		specs, known := registerMCPTools(b.ctx, t.identHost, t.reg, idPlan, b.sink)
 		t.configSpecs = append(t.configSpecs, specs...)
 		for name, ok := range known {
