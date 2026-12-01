@@ -105,45 +105,41 @@ func (l chipLine) request(r *http.Request) control.InboxRequest {
 	return req
 }
 
-func (s *Server) inboxEnqueue(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		chipLine
-		Intent         string `json:"intent"`
-		IdempotencyKey string `json:"idempotencyKey"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.empty() {
-		missingField(w, "input")
-		return
-	}
-	req := body.request(r)
+// inboxBody is what a client posts to enqueue input: the composer line, how
+// it should be taken (follow-up or steer), an idempotency key, and — for a
+// daemon serving several projects — the project the input is addressed to.
+type inboxBody struct {
+	chipLine
+	Intent         string `json:"intent"`
+	IdempotencyKey string `json:"idempotencyKey"`
+	Project        string `json:"project"`
+}
+
+func (b inboxBody) request(r *http.Request) control.InboxRequest {
+	req := b.chipLine.request(r)
 	req.Intent = sessioninbox.IntentFollowup
-	if strings.EqualFold(body.Intent, "steer") {
+	if strings.EqualFold(b.Intent, "steer") {
 		req.Intent = sessioninbox.IntentSteer
 	}
-	req.Idempotency = body.IdempotencyKey
-	s.bindMu.Lock()
-	defer s.bindMu.Unlock()
-	s.enqueueLocked(w, req)
+	req.Idempotency = b.IdempotencyKey
+	return req
 }
 
-// submitChips starts a chip line the way /submit starts a typed one, through
-// the inbox because the envelope is what carries the chips to the turn.
-func (s *Server) submitChips(w http.ResponseWriter, r *http.Request, line chipLine, format string) {
-	if s.refuseKeylessTurn(w) {
-		return
+// readInboxEnvelope reads one enqueue request. Both the runtime route and the
+// hub's project-addressed route accept the same envelope, so the shape lives in
+// one place.
+func readInboxEnvelope(w http.ResponseWriter, r *http.Request) (inboxBody, control.InboxRequest, bool) {
+	var body inboxBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.empty() {
+		missingField(w, "input")
+		return inboxBody{}, control.InboxRequest{}, false
 	}
-	s.bindMu.Lock()
-	defer s.bindMu.Unlock()
-	if s.inboxAPI().Running() {
-		sessionBusy(w)
-		return
-	}
-	req := line.request(r)
-	req.Intent, req.Format = sessioninbox.IntentFollowup, format
-	s.enqueueLocked(w, req)
+	return body, body.request(r), true
 }
 
-func (s *Server) enqueueLocked(w http.ResponseWriter, req control.InboxRequest) {
+// acceptInbox takes the pane's session write lease and queues the input, which
+// is the half every enqueue path shares. The caller holds bindMu.
+func (s *Server) acceptInbox(w http.ResponseWriter, req control.InboxRequest) {
 	api := s.inboxAPI()
 	if ensurer, ok := any(api).(interface{ EnsureSessionPath() }); ok {
 		before := api.SessionPath()
@@ -176,6 +172,37 @@ func (s *Server) enqueueLocked(w http.ResponseWriter, req control.InboxRequest) 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(rec)
+}
+
+func (s *Server) inboxEnqueue(w http.ResponseWriter, r *http.Request) {
+	_, req, ok := readInboxEnvelope(w, r)
+	if !ok {
+		return
+	}
+	s.bindMu.Lock()
+	defer s.bindMu.Unlock()
+	s.enqueueLocked(w, req)
+}
+
+// submitChips starts a chip line the way /submit starts a typed one, through
+// the inbox because the envelope is what carries the chips to the turn.
+func (s *Server) submitChips(w http.ResponseWriter, r *http.Request, line chipLine, format string) {
+	if s.refuseKeylessTurn(w) {
+		return
+	}
+	s.bindMu.Lock()
+	defer s.bindMu.Unlock()
+	if s.inboxAPI().Running() {
+		sessionBusy(w)
+		return
+	}
+	req := line.request(r)
+	req.Intent, req.Format = sessioninbox.IntentFollowup, format
+	s.enqueueLocked(w, req)
+}
+
+func (s *Server) enqueueLocked(w http.ResponseWriter, req control.InboxRequest) {
+	s.acceptInbox(w, req)
 }
 
 func (s *Server) inboxGet(w http.ResponseWriter, r *http.Request) {

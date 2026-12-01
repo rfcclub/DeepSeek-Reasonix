@@ -566,6 +566,10 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /runtimes", h.listRuntimes)
 	mux.HandleFunc("POST /runtimes", h.openRuntime)
 	mux.HandleFunc("POST /runtimes/{id}/close", h.closeRuntime)
+	// Inbox on the hub itself: a sender that names a project reaches that
+	// project's runtime, and one that does not reaches the home runtime. The
+	// per-runtime route under /rt/{id}/ keeps its unprefixed meaning.
+	mux.HandleFunc("POST /inbox/items", h.hubInboxEnqueue)
 	h.registerTreeRoutes(mux)
 	h.registerMuxRoutes(mux)
 	h.registerStudioVersionRoutes(mux)
