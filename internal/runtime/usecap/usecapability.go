@@ -42,6 +42,11 @@ type MCPCapabilityRuntime struct {
 	gates             mcpServerGates
 	// shared connection observation across all frontends on this session.
 	state *mcpProxySharedState
+	// identityHost owns the servers classified daemon-level (mesh, Telegram,
+	// memory); nil keeps every server on host. identityNames is that set, so a
+	// lookup by name lands on the host that actually started the process.
+	identityHost  *plugin.Host
+	identityNames map[string]bool
 }
 
 type mcpRuntimeServer struct {
@@ -125,8 +130,10 @@ func (r *MCPCapabilityRuntime) ConfigureServers(entries []config.PluginEntry, sp
 		current, exists := next[name]
 		if !exists || !current.enabled || old.spec.Authorized != current.spec.Authorized || !plugin.MCPRuntimeSpecMatches(old.spec, current.spec) {
 			r.state.clearServer(name)
-			if r.source != nil && r.host != nil {
-				r.host.Remove(name)
+			if r.source != nil {
+				if h := r.hostFor(name); h != nil {
+					h.Remove(name)
+				}
 			}
 		}
 	}
@@ -333,6 +340,41 @@ func cloneStringMap(in map[string]string) map[string]string {
 	return out
 }
 
+// SetIdentityHost routes the named servers to h instead of the primary host.
+// Boot calls it when the daemon supplies one host for identity-level plugins and
+// another for the project's own; an empty name set leaves a single host, which
+// is what every other frontend still uses.
+func (r *MCPCapabilityRuntime) SetIdentityHost(h *plugin.Host, names []string) {
+	if r == nil || h == nil {
+		return
+	}
+	set := make(map[string]bool, len(names))
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n != "" {
+			set[n] = true
+		}
+	}
+	if len(set) == 0 {
+		return
+	}
+	r.dispatchMu.Lock()
+	defer r.dispatchMu.Unlock()
+	r.identityHost = h
+	r.identityNames = set
+}
+
+// hostFor returns the host that owns server: the identity host for a
+// daemon-level server, else the primary host.
+func (r *MCPCapabilityRuntime) hostFor(server string) *plugin.Host {
+	if r == nil {
+		return nil
+	}
+	if r.identityHost != nil && r.identityNames[server] {
+		return r.identityHost
+	}
+	return r.host
+}
+
 // NewFrontend returns a per-agent use_capability instance. ledger/audit may be
 // nil for ordinary sub-agents that do not run Delivery capability gates.
 func (r *MCPCapabilityRuntime) NewFrontend(ledger *capability.Ledger, audit *capability.Audit) *UseCapabilityTool {
@@ -340,14 +382,16 @@ func (r *MCPCapabilityRuntime) NewFrontend(ledger *capability.Ledger, audit *cap
 		return NewUseCapabilityTool(context.Background(), nil, nil, nil, ledger, audit, nil)
 	}
 	return &UseCapabilityTool{
-		host:     r.host,
-		lifeCtx:  r.lifeCtx,
-		runtime:  r,
-		registry: r.registry,
-		ledger:   ledger,
-		audit:    audit,
-		catalog:  r.catalog,
-		state:    r.state,
+		host:          r.host,
+		identityHost:  r.identityHost,
+		identityNames: r.identityNames,
+		lifeCtx:       r.lifeCtx,
+		runtime:       r,
+		registry:      r.registry,
+		ledger:        ledger,
+		audit:         audit,
+		catalog:       r.catalog,
+		state:         r.state,
 	}
 }
 
@@ -407,6 +451,21 @@ type UseCapabilityTool struct {
 	// state is session-shared connection observation when built via
 	// MCPCapabilityRuntime; nil falls back to a private map for tests.
 	state *mcpProxySharedState
+	// identityHost/identityNames mirror the runtime's split so a clone routes a
+	// daemon-level server to the host that owns it.
+	identityHost  *plugin.Host
+	identityNames map[string]bool
+}
+
+// hostFor returns the host that owns server, defaulting to the primary host.
+func (t *UseCapabilityTool) hostFor(server string) *plugin.Host {
+	if t == nil {
+		return nil
+	}
+	if t.identityHost != nil && t.identityNames[server] {
+		return t.identityHost
+	}
+	return t.host
 }
 
 // BindLocalTools installs execution-local file state before frontend publication.
@@ -440,15 +499,17 @@ func (t *UseCapabilityTool) CloneForAgent(ledger *capability.Ledger, audit *capa
 		state = &mcpProxySharedState{connected: map[string]bool{}}
 	}
 	return &UseCapabilityTool{
-		host:     t.host,
-		lifeCtx:  t.lifeCtx,
-		specs:    t.specs,
-		runtime:  t.runtime,
-		registry: t.registry,
-		ledger:   ledger,
-		audit:    audit,
-		catalog:  t.catalog,
-		state:    state,
+		host:          t.host,
+		identityHost:  t.identityHost,
+		identityNames: t.identityNames,
+		lifeCtx:       t.lifeCtx,
+		specs:         t.specs,
+		runtime:       t.runtime,
+		registry:      t.registry,
+		ledger:        ledger,
+		audit:         audit,
+		catalog:       t.catalog,
+		state:         state,
 	}
 }
 
@@ -712,7 +773,7 @@ func (t *UseCapabilityTool) inspect(ctx context.Context, id string) (string, err
 				if !t.serverEnabled(server) {
 					return string(b) + "\n\nServer is disabled in this session.", nil
 				}
-				if t.host != nil && t.host.HasClient(server) {
+				if h := t.hostFor(server); h != nil && h.HasClient(server) {
 					// serverTools refreshes the snapshot too: inspecting a
 					// server another tab connected restores tool routing here.
 					tools, err := t.serverTools(ctx, server)
@@ -857,7 +918,7 @@ func (t *UseCapabilityTool) resolveCall(ctx context.Context, id string, args jso
 	// sibling tab sharing this host): resolving against live tools is
 	// side-effect-free. serverTools also refreshes the catalog snapshot so a
 	// cross-tab connect still yields routable mcp-tool entries here.
-	if t.host != nil && t.host.HasClient(server) {
+	if h := t.hostFor(server); h != nil && h.HasClient(server) {
 		var tools []tool.Tool
 		if t.runtime != nil {
 			tools, err = t.serverToolsForSpec(ctx, server, runtimeSpec)
@@ -1125,7 +1186,7 @@ func (o *onDemandMCPTool) executeWithImages(ctx context.Context, args json.RawMe
 
 func (t *UseCapabilityTool) ensureServerToolsForSpec(ctx context.Context, server string, spec plugin.Spec) ([]tool.Tool, error) {
 	// Reuse shared host if already connected (including auto-started).
-	if t.host.HasClient(server) {
+	if t.hostFor(server).HasClient(server) {
 		return t.serverToolsForSpec(ctx, server, spec)
 	}
 	// On-demand connect: the child and handshake belong to the session. This
@@ -1136,7 +1197,7 @@ func (t *UseCapabilityTool) ensureServerToolsForSpec(ctx context.Context, server
 	if life == nil {
 		life = context.Background()
 	}
-	result := t.host.EnsureConnectedInBackground(life, spec)
+	result := t.hostFor(spec.Name).EnsureConnectedInBackground(life, spec)
 	waitBudget := plugin.DefaultStartupWaitBudget()
 	timer := time.NewTimer(waitBudget)
 	defer timer.Stop()
@@ -1155,7 +1216,7 @@ func (t *UseCapabilityTool) ensureServerToolsForSpec(ctx context.Context, server
 		if plugin.IsServerAlreadyConnected(err) {
 			return t.serverToolsForSpec(ctx, server, spec)
 		}
-		t.host.RecordFailure(spec, err)
+		t.hostFor(spec.Name).RecordFailure(spec, err)
 		return nil, fmt.Errorf("connect %q: %w", server, err)
 	}
 	t.ensureState().markConnected(server)
@@ -1177,7 +1238,7 @@ func (t *UseCapabilityTool) serverTools(ctx context.Context, server string) ([]t
 }
 
 func (t *UseCapabilityTool) serverToolsForSpec(ctx context.Context, server string, spec plugin.Spec) ([]tool.Tool, error) {
-	tools, err := t.host.ToolsForSpec(ctx, spec)
+	tools, err := t.hostFor(spec.Name).ToolsForSpec(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
