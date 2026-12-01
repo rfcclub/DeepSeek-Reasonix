@@ -426,6 +426,10 @@ func runServeWithOptions(args []string, opts serveRunOptions) int {
 	// Up before the first conversation: a daemon with no session open still has
 	// to answer on the mesh, and the servers are the daemon's, not the pane's.
 	hub.PrewarmIdentity(ctx, serve.IdentitySpecsFor(config.ReasonixHomeDir()))
+	// A daemon left running for weeks accumulates a runtime per project it was
+	// ever asked about. The sweep retires the ones nobody is watching; it does
+	// nothing at all until [serve] idle_close says for how long.
+	hub.StartIdleSweep(ctx)
 	adoptFirstPane(hub, ctrl, bc, paneSink, serveCfg, leases)
 	return runServeFrontend(ctrl, hub, serveCfg, serveFrontendOptions{
 		command: opts.command, address: *addr,

@@ -12,6 +12,7 @@ import (
 	"reasonix/internal/state/sessionstore"
 	"strings"
 	"sync"
+	"time"
 
 	"reasonix/internal/assembly/boot"
 	"reasonix/internal/model/billing"
@@ -139,6 +140,11 @@ type Runtime struct {
 	handler http.Handler
 	leases  *control.SessionLeaseKeeper
 	stop    context.CancelFunc
+	// activity is when this pane last had a subscriber, a turn or queued
+	// input; the idle sweep reads it. Guarded because a subscriber attaches
+	// from an HTTP handler while the sweep runs on its own clock.
+	activityMu sync.Mutex
+	activity   time.Time
 }
 
 // HubOptions carries what the embedding host decides for every runtime.
@@ -725,12 +731,18 @@ func (h *Hub) publish(rt *Runtime) error {
 		}
 		rt.Server.bindMu.Unlock()
 		rt.Server.bc.observeTree(h.treeChanged)
+		// A client attaching is activity: the pane is being looked at, so its
+		// idle clock restarts with it.
+		rt.Server.viewed = rt.touchActivity
 		// A local runtime a Hub publishes is driven by an interactive frontend,
 		// so that binding is completed here, not at whichever entry point made
 		// it — Adopt takes what the host built, and this is the half it cannot.
 		rt.Server.Controller().EnableInteractiveApproval()
 		rt.handler = http.StripPrefix(runtimePrefix+rt.ID, rt.Server.routes())
 	}
+	// The clock starts when the pane opens, so a runtime the sweep has never
+	// seen is a fresh one rather than a stale zero.
+	rt.touchActivity()
 	h.mu.Lock()
 	h.runtimes[rt.ID] = rt
 	h.order = append(h.order, rt.ID)

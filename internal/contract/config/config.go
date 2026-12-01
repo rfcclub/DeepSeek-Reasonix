@@ -689,6 +689,24 @@ type ServeConfig struct {
 	// reopens the share where it was and adopts the devices that paired against it.
 	// Off by default, like every other promise about a device you are not holding.
 	RememberPairedDevices bool `toml:"remember_paired_devices"`
+	// IdleClose is how many minutes a project runtime may sit unwatched with no
+	// work in flight before the hub retires it. Zero — the default — never closes
+	// a pane on a timer, because a conversation vanishing without the person
+	// asking is worse than the memory it saves. The home runtime is exempt
+	// either way: it is the daemon's own conversation, not a project tab.
+	IdleClose int `toml:"idle_close"`
+}
+
+// DefaultIdleCloseMinutes is the threshold the owner chose for a multi-project
+// daemon (2026-12-01). It is not a default value: an unset IdleClose stays off.
+const DefaultIdleCloseMinutes = 30
+
+// IdleCloseMinutes is the configured threshold with the two values that mean
+// "off" folded together: unset and nonsense. A negative entry is a typo, and
+// reading it as "close everything now" would end every project the moment the
+// sweep ran.
+func (c ServeConfig) IdleCloseMinutes() int {
+	return max(c.IdleClose, 0)
 }
 
 // NetworkConfig controls ordinary outbound HTTP traffic such as model providers,

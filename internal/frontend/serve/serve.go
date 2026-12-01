@@ -101,6 +101,12 @@ type Server struct {
 	// extension switch rebuilds this pane, and a rebuild that did not receive
 	// it would start a second mesh process inside this conversation.
 	identityHost *plugin.Host
+	// viewers counts the clients attached to this pane's event stream, and
+	// viewed is told when the count leaves zero. The idle sweep reads the count;
+	// the hub uses the callback to move the pane's clock.
+	viewersMu sync.Mutex
+	viewers   int
+	viewed    func()
 	// branchModelFallback is set while opening a branch whose saved model is gone.
 	// resumeInto consumes it when it emits the single user-facing notice.
 	branchModelFallback string

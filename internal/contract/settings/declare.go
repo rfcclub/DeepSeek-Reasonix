@@ -240,6 +240,7 @@ var table = []Entry{
 	{ID: "serve.behind_proxy", Class: Guarded, Effect: OnOpen},
 	{ID: "serve.share_port", Class: Guarded, Effect: OnOpen},
 	{ID: "serve.remember_paired_devices", Class: Guarded, Effect: OnOpen},
+	{ID: "serve.idle_close", Class: Preference, Effect: OnOpen},
 	{ID: "secrets.filter_subprocess_env", Class: Guarded, Effect: OnOpen},
 	{ID: "secrets.protect_sensitive_files", Class: Guarded, Effect: OnOpen},
 	{ID: "secrets.protect_credential_files", Class: Guarded, Effect: OnOpen},
