@@ -515,6 +515,7 @@ const SAID: Record<string, string> = {
 
   // ── 待送达：条目、队列、这份存档各自会拒 ─────────────────────────
   "inbox.not_found": "kernel.that_entry_is_no_longer",
+  "inbox.unknown_project": "kernel.that_folder_is_not_a",
   "tool_call.not_running": "kernel.this_call_has_already_finished",
   "subagent.not_found": "kernel.no_sub_agent_run_was",
   "subagent.not_owned": "kernel.that_sub_agent_belongs_to",
