@@ -77,3 +77,59 @@ func resolveMCPSpecs(opts Options, cfg *config.Config, root string, specOptions 
 	}
 	return mcpSpecPlan{configured: configured, extra: extra, enabled: enabled, alwaysLoad: alwaysLoad, autoConnect: autoConnect}
 }
+
+// splitPlanByScope separates the servers the daemon owns from the ones this
+// runtime owns. With no daemon host every server stays with the runtime, which
+// is what single-host frontends have always done.
+func splitPlanByScope(plan mcpSpecPlan, daemonOwned bool) (identity, project mcpSpecPlan) {
+	if !daemonOwned {
+		return mcpSpecPlan{}, plan
+	}
+	identity = mcpSpecPlan{
+		enabled:     map[string]bool{},
+		alwaysLoad:  map[string]bool{},
+		autoConnect: map[string]bool{},
+	}
+	project = mcpSpecPlan{
+		enabled:     map[string]bool{},
+		alwaysLoad:  map[string]bool{},
+		autoConnect: map[string]bool{},
+	}
+	take := func(dst *mcpSpecPlan, s plugin.Spec) {
+		if s.Scope == plugin.ScopeIdentity {
+			dst.alwaysLoad[s.Name] = plan.alwaysLoad[s.Name]
+			dst.autoConnect[s.Name] = plan.autoConnect[s.Name]
+			dst.enabled[s.Name] = plan.enabled[s.Name]
+			dst.configured = append(dst.configured, s)
+			return
+		}
+		project.alwaysLoad[s.Name] = plan.alwaysLoad[s.Name]
+		project.autoConnect[s.Name] = plan.autoConnect[s.Name]
+		project.enabled[s.Name] = plan.enabled[s.Name]
+		project.configured = append(project.configured, s)
+	}
+	for _, s := range plan.configured {
+		take(&identity, s)
+	}
+	// Host-session extras are always this runtime's: a daemon-level server is
+	// declared in config, never named by a session.
+	project.extra = plan.extra
+	for _, s := range plan.extra {
+		project.enabled[s.Name] = plan.enabled[s.Name]
+		project.alwaysLoad[s.Name] = plan.alwaysLoad[s.Name]
+		project.autoConnect[s.Name] = plan.autoConnect[s.Name]
+	}
+	return identity, project
+}
+
+// identityServerNames lists the daemon-level servers, for the capability
+// runtime's name-to-host routing.
+func identityServerNames(plan mcpSpecPlan) []string {
+	names := make([]string, 0, len(plan.configured))
+	for _, s := range plan.configured {
+		if s.Scope == plugin.ScopeIdentity {
+			names = append(names, s.Name)
+		}
+	}
+	return names
+}

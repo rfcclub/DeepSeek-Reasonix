@@ -81,6 +81,7 @@ type toolStage struct {
 	reg         *tool.Registry
 	env         toolEnvironment
 	host        *plugin.Host
+	identHost   *plugin.Host
 	specOptions pluginspec.Options
 	mcp         mcpSpecPlan
 	configSpecs []plugin.Spec
@@ -435,7 +436,7 @@ func (b *builder) wireTools() error {
 	}
 	registerSkillTools(t.reg, opts.Ablation, b.prompt.skillStore, b.prompt.implicitSkills, t.runners, t.cmds, liveCommands)
 
-	t.caps = newCapabilitySurface(b.ctx, cfg, root, t.specOptions, t.host, t.reg, b.prompt.skillStore, b.model.profile, t.mcp.enabled, t.mcp.extra...)
+	t.caps = newCapabilitySurface(b.ctx, cfg, root, t.specOptions, t.host, t.identHost, t.reg, b.prompt.skillStore, b.model.profile, t.mcp.enabled, t.mcp.extra...)
 	if opts.Composition.Live() {
 		t.caps.runtime.ConfigureComposition(opts.Composition.Resolved)
 		t.caps.runtime.ConfigureInventorySource(b.liveMCPInventory())

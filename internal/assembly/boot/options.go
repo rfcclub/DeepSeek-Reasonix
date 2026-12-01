@@ -131,6 +131,11 @@ type Options struct {
 	// build reuses its running clients instead of spawning duplicates and the
 	// caller owns its lifecycle; nil, the build creates and owns one.
 	SharedHost *plugin.Host
+	// IdentityHost owns the servers this build classifies daemon-level (scope =
+	// "identity": mesh, Telegram, memory). The caller owns it and it outlives the
+	// controller, so one daemon keeps one presence while runtimes come and go.
+	// nil keeps every server on SharedHost/the build's own host.
+	IdentityHost *plugin.Host
 	// CleanupPendingReconciler retries delayed physical cleanup for session
 	// artifacts left by a previous process. Nil uses the core physical-delete
 	// reconciler; frontends with different deletion semantics can override it.

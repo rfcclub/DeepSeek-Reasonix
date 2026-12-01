@@ -14,6 +14,7 @@ import (
 func (b *builder) wireMCP() error {
 	opts, cfg, root, t := b.opts, b.cfg, b.root, &b.tools
 	t.host = opts.SharedHost
+	t.identHost = opts.IdentityHost
 	if t.host == nil {
 		t.host = plugin.NewHost()
 	}
@@ -37,6 +38,9 @@ func (b *builder) wireMCP() error {
 		t.specOptions.ProcessScope = rand.Text()
 	}
 	t.mcp = resolveMCPSpecs(opts, cfg, root, t.specOptions)
+	// A daemon-owned host takes the identity servers out of this runtime's
+	// process set; without one every server stays here, exactly as before.
+	idPlan, projPlan := splitPlanByScope(t.mcp, t.identHost != nil)
 	b.cleanup = t.host.Close
 	if opts.SharedHost != nil {
 		b.cleanup = func() {}
@@ -46,9 +50,19 @@ func (b *builder) wireMCP() error {
 	}
 	reportProjectMCPAwaitingApproval(b.sink, cfg, root)
 	if opts.Composition.Live() {
-		t.configSpecs, t.mcpSchemaKnown = registerLiveCompositionMCP(b.ctx, t.host, t.reg, t.mcp)
+		t.configSpecs, t.mcpSchemaKnown = registerLiveCompositionMCP(b.ctx, t.host, t.reg, projPlan)
 	} else {
-		t.configSpecs, t.mcpSchemaKnown = registerMCPTools(b.ctx, t.host, t.reg, t.mcp, b.sink)
+		t.configSpecs, t.mcpSchemaKnown = registerMCPTools(b.ctx, t.host, t.reg, projPlan, b.sink)
+	}
+	// Identity servers are registered here so the runtime's tools point at them,
+	// but their processes belong to the daemon: this build never closes them.
+	if len(idPlan.configured) > 0 {
+		t.identHost.SetStatusSink(opts.Sink)
+		specs, known := registerMCPTools(b.ctx, t.identHost, t.reg, idPlan, b.sink)
+		t.configSpecs = append(t.configSpecs, specs...)
+		for name, ok := range known {
+			t.mcpSchemaKnown[name] = ok
+		}
 	}
 	registerResourceTool(t.host, t.reg, cfg, t.mcp, opts.Composition.Live())
 	// The LSP manager is session-scoped: its servers stop with the controller.
