@@ -423,6 +423,9 @@ func runServeWithOptions(args []string, opts serveRunOptions) int {
 	// A hub, so this frontend drives several sessions at once the way the studio
 	// window does. The session this command was started for is the first pane.
 	hub := serve.NewHub(serve.HubOptions{Serve: serveCfg, NativeSurfaces: true, DecorateSink: reporter.Wrap, ProviderResolver: providerResolver, Page: pageOrWarn(*page), IdentityHost: identityHost})
+	// Up before the first conversation: a daemon with no session open still has
+	// to answer on the mesh, and the servers are the daemon's, not the pane's.
+	hub.PrewarmIdentity(ctx, serve.IdentitySpecsFor(config.ReasonixHomeDir()))
 	adoptFirstPane(hub, ctrl, bc, paneSink, serveCfg, leases)
 	return runServeFrontend(ctrl, hub, serveCfg, serveFrontendOptions{
 		command: opts.command, address: *addr,

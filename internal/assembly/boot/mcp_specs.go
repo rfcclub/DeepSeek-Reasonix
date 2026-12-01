@@ -2,6 +2,7 @@ package boot
 
 import (
 	"strings"
+	"time"
 
 	"reasonix/internal/contract/config"
 	"reasonix/internal/ext/mcplaunch"
@@ -101,6 +102,60 @@ func configuredSpecs(autoStart []config.PluginEntry, extra []plugin.Spec, opts O
 	// A server the host session named wins over the config entry of the same
 	// name, as it always has; without this the name would register twice.
 	return withoutSpecs(specs, extra)
+}
+
+// IdentitySpecs translates the daemon-level servers of cfg for a daemon whose
+// home is home, without building a runtime. It is what the serve hub prewarms:
+// the servers must be up before the first session opens, and they must be
+// described exactly as a runtime build will describe them, or the runtime
+// refuses the prewarmed client and starts a second process.
+//
+// include narrows the set (nil keeps every identity server), so a caller can
+// warm one server by name.
+func IdentitySpecs(cfg *config.Config, home string, include func(config.PluginEntry) bool) []plugin.Spec {
+	if cfg == nil {
+		return nil
+	}
+	opts := Options{Home: home}
+	root := daemonSpecRoot(opts, home)
+	identity := enabledIdentity(cfg, root)
+	if include != nil {
+		kept := identity[:0]
+		for _, e := range identity {
+			if include(e) {
+				kept = append(kept, e)
+			}
+		}
+		identity = kept
+	}
+	if len(identity) == 0 {
+		return nil
+	}
+	specOptions := pluginspec.Options{
+		DefaultStartupTimeout: time.Duration(cfg.MCPStartupTimeoutSeconds()) * time.Second,
+		DefaultCallTimeout:    time.Duration(cfg.MCPCallTimeoutSeconds()) * time.Second,
+		LaunchManager:         mcplaunch.ForWorkspace(home, root),
+		ConfigSource:          "workspace_config",
+		StateHome:             home,
+		WriterRoots:           []string{root},
+		WritableRoots:         []string{root},
+		PackageOwners:         pluginspec.PackageOwners(cfg),
+	}
+	return pluginspec.ForRootWithOptions(identity, root, daemonSpecOptions(root, specOptions))
+}
+
+// enabledIdentity is the daemon-level subset of cfg that is on for root. Both
+// the daemon's prewarm and every runtime build resolve it through here, against
+// the daemon root, so a server the owner disabled stays off on both sides and a
+// project override cannot make the daemon start something the prewarm skipped.
+func enabledIdentity(cfg *config.Config, root string) []config.PluginEntry {
+	var identity []config.PluginEntry
+	for _, e := range cfg.EnabledPlugins(root, config.DefaultActivationStore()) {
+		if e.IdentityScoped() {
+			identity = append(identity, e)
+		}
+	}
+	return identity
 }
 
 // daemonSpecRoot is the folder an identity server is described against. The

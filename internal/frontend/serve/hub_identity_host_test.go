@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"reasonix/internal/base/testenv"
 	"reasonix/internal/contract/config"
@@ -165,4 +166,46 @@ func TestShutdownClosesTheIdentityHost(t *testing.T) {
 	if _, err := host.ToolsForSpec(t.Context(), plugin.Spec{Name: "mesh"}); err == nil {
 		t.Fatal("the identity host still serves tools after shutdown")
 	}
+}
+
+// SC-6: a daemon that restarted with no session open still answers. The
+// servers are up before any runtime exists, and the runtime that opens later
+// adopts those processes instead of starting its own.
+func TestIdentityServersRunBeforeAnySessionOpens(t *testing.T) {
+	identity, project := newMCPStub(t), newMCPStub(t)
+	writeIdentityPluginConfig(t, identity.URL, project.URL)
+
+	h := NewHub(HubOptions{})
+	defer h.Shutdown()
+	h.PrewarmIdentity(t.Context(), IdentitySpecsFor(config.ReasonixHomeDir()))
+
+	waitFor(t, "the identity server to start with the daemon", func() bool {
+		names := h.IdentityHost().ServerNames()
+		return len(names) == 1 && names[0] == "mesh"
+	})
+	if got := identity.connects.Load(); got != 1 {
+		t.Fatalf("identity handshakes at prewarm = %d, want 1", got)
+	}
+	if got := project.connects.Load(); got != 0 {
+		t.Fatalf("prewarm started the project server too: %d handshakes", got)
+	}
+
+	if _, err := h.Open(t.Context(), OpenRequest{Root: testenv.TempDir(t)}); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if got := identity.connects.Load(); got != 1 {
+		t.Fatalf("the first runtime started a second identity process: %d handshakes", got)
+	}
+}
+
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if done() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
 }
