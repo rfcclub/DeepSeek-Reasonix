@@ -1,5 +1,7 @@
 package config
 
+import "strings"
+
 // PluginEntry declares an external MCP server. Type selects the transport:
 // "stdio" (default) launches Command/Args/Env as a subprocess; "http"
 // (a.k.a. streamable-http) and "sse" connect to a remote URL with optional
@@ -40,8 +42,38 @@ type PluginEntry struct {
 	// session start, or empty/"deferred" to reach them through use_capability.
 	// A [tools.mcp_load] entry for the server overrides it; see MCPAlwaysLoad.
 	Load string `toml:"load"`
+	// Scope is "identity" for a server that carries the daemon's identity (mesh,
+	// Telegram, memory). Such servers run once per daemon, are shared by every
+	// runtime and start with the daemon; empty or any other value keeps the
+	// server project-level, owned by one root. Defaulting to project is
+	// deliberate: a mis-typed key must not move a server between projects.
+	Scope string `toml:"scope"`
 	// Tier is retired: loading strips it from every config file it reads.
 	Tier         string          `toml:"tier"`
 	Source       MCPConfigSource `toml:"-" json:"-"`
 	expansionEnv map[string]string
+}
+
+// PluginScopeIdentity marks a server that carries the daemon's identity rather
+// than a project's tools; see PluginEntry.Scope.
+const PluginScopeIdentity = "identity"
+
+// IdentityScoped reports whether this server runs once per daemon instead of
+// once per runtime.
+func (p PluginEntry) IdentityScoped() bool {
+	return strings.EqualFold(strings.TrimSpace(p.Scope), PluginScopeIdentity)
+}
+
+// splitPluginsByScope partitions entries into the daemon-level and project-level
+// sets, keeping declaration order inside each. Anything that is not identity is
+// project, so an unclassified server can never leak across folders.
+func splitPluginsByScope(entries []PluginEntry) (identity, project []PluginEntry) {
+	for _, e := range entries {
+		if e.IdentityScoped() {
+			identity = append(identity, e)
+			continue
+		}
+		project = append(project, e)
+	}
+	return identity, project
 }

@@ -53,6 +53,15 @@ func ForRootWithOptions(entries []config.PluginEntry, workspaceRoot string, opts
 	return specs
 }
 
+// declaredScope carries the identity/project classifier into the spec so boot
+// can give an identity server the daemon host.
+func declaredScope(e config.PluginEntry) string {
+	if e.IdentityScoped() {
+		return plugin.ScopeIdentity
+	}
+	return ""
+}
+
 // FromEntry maps one configured entry, including MCP isolation.
 func FromEntry(e config.PluginEntry, workspaceRoot string, opts Options) plugin.Spec {
 	launchCheck := config.DeclaredLaunchCheck(e, workspaceRoot)
@@ -63,6 +72,7 @@ func FromEntry(e config.PluginEntry, workspaceRoot string, opts Options) plugin.
 	}
 	spec := plugin.ApplyKnownOverrides(plugin.Spec{
 		Name:                          e.Name,
+		Scope:                         declaredScope(e),
 		Package:                       strings.TrimSpace(opts.PackageOwners[e.Name]),
 		Type:                          e.Type,
 		Command:                       e.Command,

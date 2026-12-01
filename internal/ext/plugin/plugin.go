@@ -64,11 +64,19 @@ func (s Spec) ResolvedProcessMode() MCPProcessMode {
 // or hung MCP server cannot block an agent turn indefinitely.
 const defaultCallTimeout = 300 * time.Second
 
+// ScopeIdentity marks a server that carries the daemon's identity rather than a
+// project's tools; see Spec.Scope.
+const ScopeIdentity = "identity"
+
 // Spec declares an external MCP server. Type selects the transport: "stdio"
 // (default) runs Command/Args/Env as a subprocess; "http" / "streamable-http"
 // and "sse" connect to URL with optional static Headers.
 type Spec struct {
 	Name string
+	// Scope is "identity" for a server that carries the daemon's identity
+	// (mesh, Telegram, memory) rather than a project's tools. Host-only: it
+	// decides which host owns the process, never the provider-visible schema.
+	Scope string
 	// Package is the installed plugin package that contributed this server.
 	// It is host-only provenance and intentionally excluded from fingerprints.
 	Package string
