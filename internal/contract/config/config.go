@@ -689,6 +689,12 @@ type ServeConfig struct {
 	// reopens the share where it was and adopts the devices that paired against it.
 	// Off by default, like every other promise about a device you are not holding.
 	RememberPairedDevices bool `toml:"remember_paired_devices"`
+	// AllowWorkspaceSwitch lets a client of this server repoint it at another
+	// folder (POST /workspace). Off by default and user-file only: a server
+	// reachable over the network would otherwise let any token holder aim the
+	// agent at any directory it can read. A daemon the owner runs for their own
+	// phone turns it on; that is the operator's decision, not a repo's.
+	AllowWorkspaceSwitch bool `toml:"allow_workspace_switch"`
 	// IdleClose is how many minutes a project runtime may sit unwatched with no
 	// work in flight before the hub retires it. Zero — the default — never closes
 	// a pane on a timer, because a conversation vanishing without the person

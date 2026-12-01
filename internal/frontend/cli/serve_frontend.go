@@ -422,7 +422,15 @@ func runServeWithOptions(args []string, opts serveRunOptions) int {
 
 	// A hub, so this frontend drives several sessions at once the way the studio
 	// window does. The session this command was started for is the first pane.
-	hub := serve.NewHub(serve.HubOptions{Serve: serveCfg, NativeSurfaces: true, DecorateSink: reporter.Wrap, ProviderResolver: providerResolver, Page: pageOrWarn(*page), IdentityHost: identityHost})
+	// [serve] allow_workspace_switch lets a client repoint the daemon at another
+	// folder — what a phone needs for /cwd. Off unless the operator asked: a
+	// server reachable over the network would otherwise let any token holder
+	// aim the agent at any directory it can read.
+	grant := func(*serve.Server) {}
+	if cfg.Serve.AllowWorkspaceSwitch {
+		grant = func(srv *serve.Server) { srv.AllowWorkspaceSwitch() }
+	}
+	hub := serve.NewHub(serve.HubOptions{Serve: serveCfg, NativeSurfaces: true, DecorateSink: reporter.Wrap, ProviderResolver: providerResolver, Page: pageOrWarn(*page), IdentityHost: identityHost, Grant: grant})
 	// Up before the first conversation: a daemon with no session open still has
 	// to answer on the mesh, and the servers are the daemon's, not the pane's.
 	hub.PrewarmIdentity(ctx, serve.IdentitySpecsFor(config.ReasonixHomeDir()))
