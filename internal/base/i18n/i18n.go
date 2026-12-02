@@ -284,6 +284,11 @@ type Messages struct {
 	SlashClearFailed             string // "/clear" errored
 	SlashClsDone                 string // "/cls" succeeded
 	SlashTodoCleared             string // "/todo" dismissed the pinned task list
+	ProjectNone                  string // /project with no folder, and no runtime open
+	ProjectListHeader            string // /project listing header; the rows follow, one per line
+	ProjectListFailedFmt         string // /project could not read the hub's runtime list
+	ProjectOpenedFmt             string // /project opened or focused a runtime: root, then runtime id
+	ProjectOpenFailedFmt         string // /project could not open a folder: the folder, then the refusal
 	SlashUnknown                 string // shown when the user types an unrecognised "/cmd"
 	SlashUnknownSentAsMessage    string // suffix: the unrecognised "/cmd" line was sent as a regular message
 	SlashPromptEmpty             string // an MCP prompt returned no text to send
@@ -396,6 +401,7 @@ type Messages struct {
 	CmdReload            string // /reload
 	CmdDiffFold          string // /diff-fold
 	CmdSandbox           string // /sandbox
+	CmdProject           string // /project
 	CmdEffort            string // /effort
 	CmdMouse             string // /mouse
 	CmdReasonLang        string // /reasoning-language

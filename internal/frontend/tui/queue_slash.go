@@ -66,6 +66,10 @@ func (m *model) queueSlash(display string) (tea.Cmd, bool) {
 			}
 			return msg
 		}
+	case "/project":
+		// the hub owns the runtime list; this window keeps its own project
+		arg := rest
+		run = func() tea.Msg { return projectCommand(m.ctx, m.client, arg) }
 	case "/btw":
 		run = m.btwRun(rest)
 	case "/export":
