@@ -11,6 +11,7 @@ import (
 	"reasonix/internal/contract/event"
 	"reasonix/internal/contract/provider"
 	"reasonix/internal/contract/surface"
+	"reasonix/internal/ext/plugin"
 	"reasonix/internal/platform/browser"
 	"reasonix/internal/platform/feedback"
 	"reasonix/internal/session/control"
@@ -46,6 +47,10 @@ type cliBuildOverrides struct {
 	// ProviderResolver routes model roles through a caller-owned catalog. A
 	// bootstrapped serve sets the broker's; nil keeps the local config path.
 	ProviderResolver provider.Resolver
+	// IdentityHost is the daemon's plugin host. A serve frontend builds its
+	// first pane before the hub exists, so it makes the host here and hands the
+	// same one to the hub; nil keeps every server on this build's own host.
+	IdentityHost *plugin.Host
 }
 
 func setupProfileWithOverrides(ctx context.Context, modelName string, maxStepsOverride int, requireKey bool, sink event.Sink, profile string, overrides cliBuildOverrides) (*control.Controller, error) {
@@ -90,6 +95,7 @@ func cliProfileBuildOptions(modelName string, maxStepsOverride int, requireKey b
 		SessionTemp:          overrides.SessionTemp,
 		BrowserSession:       overrides.BrowserSession,
 		ProviderResolver:     overrides.ProviderResolver,
+		IdentityHost:         overrides.IdentityHost,
 	}
 }
 

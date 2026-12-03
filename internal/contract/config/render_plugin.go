@@ -23,6 +23,9 @@ func renderPluginPolicy(b *strings.Builder, pl PluginEntry) {
 	if pl.DeclaredMCPLoad() == MCPLoadAlways {
 		fmt.Fprintf(b, "load = %q\n", MCPLoadAlways)
 	}
+	if pl.IdentityScoped() {
+		fmt.Fprintf(b, "scope = %q\n", PluginScopeIdentity)
+	}
 }
 
 // renderMCPLoadSection writes [tools.mcp_load] when the user has chosen a mode

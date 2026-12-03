@@ -2,12 +2,15 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"reasonix/internal/base/testenv"
@@ -61,27 +64,158 @@ func TestReadAttachToken(t *testing.T) {
 	}
 }
 
-func TestPickAttachRuntime(t *testing.T) {
+func TestSelectAttachRuntime(t *testing.T) {
 	a := serve.RuntimeView{ID: "r1", Base: "/rt/r1", Root: "/work/a"}
 	b := serve.RuntimeView{ID: "r2", Base: "/rt/r2", Root: "/work/b"}
-	if got, err := pickAttachRuntime([]serve.RuntimeView{a, b}, "r2", "/work/a"); err != nil || got.ID != "r2" {
-		t.Fatalf("explicit id: %+v %v", got, err)
+	list := []serve.RuntimeView{a, b}
+	if got, err := selectAttachRuntime(list, "r2", "/work/a"); err != nil || got.ID != "r2" {
+		t.Fatalf("explicit id wins over the folder: %+v %v", got, err)
 	}
-	if _, err := pickAttachRuntime([]serve.RuntimeView{a, b}, "r9", ""); err == nil {
-		t.Fatal("unknown id must fail")
+	_, err := selectAttachRuntime(list, "r9", "")
+	if err == nil || !strings.Contains(err.Error(), "r9") || !strings.Contains(err.Error(), "/work/b") {
+		t.Fatalf("unknown id must name it and list candidates, got %v", err)
 	}
-	if got, err := pickAttachRuntime([]serve.RuntimeView{a, b}, "", "/work/b"); err != nil || got.ID != "r2" {
+	if got, err := selectAttachRuntime(list, "", "/work/b"); err != nil || got.ID != "r2" {
 		t.Fatalf("by workspace root: %+v %v", got, err)
 	}
-	if got, err := pickAttachRuntime([]serve.RuntimeView{a}, "", "/elsewhere"); err != nil || got.ID != "r1" {
-		t.Fatalf("single runtime: %+v %v", got, err)
+	if got, err := selectAttachRuntime(list, "", ""); err != nil || got.ID != "r1" {
+		t.Fatalf("no folder means the home runtime, the first one: %+v %v", got, err)
 	}
-	_, err := pickAttachRuntime([]serve.RuntimeView{a, b}, "", "/elsewhere")
-	if err == nil || !strings.Contains(err.Error(), "r1") || !strings.Contains(err.Error(), "/work/b") {
-		t.Fatalf("ambiguous choice must list candidates, got %v", err)
+	if _, err := selectAttachRuntime(list, "", "/work/z"); !errors.Is(err, errAttachNoRuntimeForRoot) {
+		t.Fatalf("an unserved folder must ask the caller to open one, got %v", err)
 	}
-	if _, err := pickAttachRuntime(nil, "", "/work/a"); err == nil {
+	if _, err := selectAttachRuntime(nil, "", ""); err == nil {
 		t.Fatal("no runtime open must fail")
+	}
+	if _, err := selectAttachRuntime(nil, "", "/work/a"); !errors.Is(err, errAttachNoRuntimeForRoot) {
+		t.Fatalf("no runtime open with a folder must ask to open one, got %v", err)
+	}
+}
+
+// attachHub is a serve hub stand-in: it lists the runtimes it holds and
+// records every POST /runtimes so a test can count them.
+type attachHub struct {
+	mu     sync.Mutex
+	list   []serve.RuntimeView
+	opened []string
+	refuse int
+}
+
+func (h *attachHub) handler(token string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /runtimes", func(w http.ResponseWriter, _ *http.Request) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(h.list)
+	})
+	mux.HandleFunc("POST /runtimes", func(w http.ResponseWriter, r *http.Request) {
+		var req serve.OpenRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.refuse != 0 {
+			http.Error(w, "refused by test", h.refuse)
+			return
+		}
+		h.opened = append(h.opened, req.Root)
+		rt := serve.RuntimeView{ID: fmt.Sprintf("r%d", len(h.list)+1), Root: req.Root}
+		rt.Base = "/rt/" + rt.ID
+		h.list = append(h.list, rt)
+		_ = json.NewEncoder(w).Encode(rt)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (h *attachHub) openedRoots() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.opened...)
+}
+
+func TestOpenAttachRuntimeOpensMissingFolder(t *testing.T) {
+	hub := &attachHub{}
+	srv := httptest.NewServer(hub.handler("secret"))
+	defer srv.Close()
+	rt, err := openAttachRuntime(context.Background(), newAttachHTTPClient("secret"), srv.URL, "/work/b")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if roots := hub.openedRoots(); len(roots) != 1 || roots[0] != "/work/b" {
+		t.Fatalf("the hub must be asked for /work/b exactly once, got %v", roots)
+	}
+	if rt.Root != "/work/b" || rt.ID == "" {
+		t.Fatalf("returned runtime: %+v", rt)
+	}
+	if base := attachRuntimeBase(srv.URL, rt); base != srv.URL+"/rt/"+rt.ID {
+		t.Fatalf("base = %q", base)
+	}
+}
+
+func TestOpenAttachRuntimeRefusal(t *testing.T) {
+	hub := &attachHub{refuse: http.StatusConflict}
+	srv := httptest.NewServer(hub.handler("secret"))
+	defer srv.Close()
+	_, err := openAttachRuntime(context.Background(), newAttachHTTPClient("secret"), srv.URL, "/work/b")
+	var refused *attachHTTPError
+	if !errors.As(err, &refused) || refused.Status != http.StatusConflict {
+		t.Fatalf("a refusal must surface as 409, got %v", err)
+	}
+}
+
+func TestResolveAttachRuntimeDoesNotGuessAnUnrelatedRuntime(t *testing.T) {
+	a := serve.RuntimeView{ID: "r1", Base: "/rt/r1", Root: "/work/a"}
+	hub := &attachHub{list: []serve.RuntimeView{a}}
+	srv := httptest.NewServer(hub.handler("secret"))
+	defer srv.Close()
+	rt, err := resolveAttachRuntime(context.Background(), newAttachHTTPClient("secret"), srv.URL, "", "/work/b")
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if rt.Root != "/work/b" {
+		t.Fatalf("attached to the wrong folder: %+v", rt)
+	}
+	if roots := hub.openedRoots(); len(roots) != 1 || roots[0] != "/work/b" {
+		t.Fatalf("a new runtime for /work/b must be opened, got %v", roots)
+	}
+}
+
+func TestResolveAttachRuntimeDoesNotOpenWhenFolderIsServed(t *testing.T) {
+	a := serve.RuntimeView{ID: "r1", Base: "/rt/r1", Root: "/work/a"}
+	b := serve.RuntimeView{ID: "r2", Base: "/rt/r2", Root: "/work/b"}
+	hub := &attachHub{list: []serve.RuntimeView{a, b}}
+	srv := httptest.NewServer(hub.handler("secret"))
+	defer srv.Close()
+	rt, err := resolveAttachRuntime(context.Background(), newAttachHTTPClient("secret"), srv.URL, "", "/work/b")
+	if err != nil || rt.ID != "r2" {
+		t.Fatalf("resolve: %+v %v", rt, err)
+	}
+	if roots := hub.openedRoots(); len(roots) != 0 {
+		t.Fatalf("an existing runtime must be reused, but these were opened: %v", roots)
+	}
+}
+
+func TestResolveAttachRuntimeWithoutDirUsesHome(t *testing.T) {
+	hub := &attachHub{list: []serve.RuntimeView{
+		{ID: "r1", Base: "/rt/r1", Root: "/home"},
+		{ID: "r2", Base: "/rt/r2", Root: "/work/b"},
+	}}
+	srv := httptest.NewServer(hub.handler("secret"))
+	defer srv.Close()
+	rt, err := resolveAttachRuntime(context.Background(), newAttachHTTPClient("secret"), srv.URL, "", "")
+	if err != nil || rt.ID != "r1" {
+		t.Fatalf("no folder must attach to the home runtime: %+v %v", rt, err)
+	}
+	if roots := hub.openedRoots(); len(roots) != 0 {
+		t.Fatalf("no folder means no runtime is opened, got %v", roots)
 	}
 }
 

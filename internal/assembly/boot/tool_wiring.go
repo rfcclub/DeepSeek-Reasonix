@@ -203,8 +203,8 @@ type capabilitySurface struct {
 	catalog func() capability.Catalog
 }
 
-func newCapabilitySurface(ctx context.Context, cfg *config.Config, root string, specOptions pluginspec.Options, host *plugin.Host, reg *tool.Registry, skills *skill.Store, profile capability.Profile, enabled map[string]bool, extra ...plugin.Spec) *capabilitySurface {
-	c := &capabilitySurface{specs: pluginspec.ForRootWithOptions(cfg.Plugins, root, specOptions)}
+func newCapabilitySurface(ctx context.Context, cfg *config.Config, root string, opts Options, specOptions pluginspec.Options, host *plugin.Host, identHost *plugin.Host, reg *tool.Registry, skills *skill.Store, profile capability.Profile, enabled map[string]bool, extra ...plugin.Spec) *capabilitySurface {
+	c := &capabilitySurface{specs: specsForEntries(cfg.Plugins, opts, root, specOptions)}
 	entries := append([]config.PluginEntry(nil), cfg.Plugins...)
 	for _, spec := range extra {
 		c.specs = append(c.specs, spec)
@@ -222,11 +222,16 @@ func newCapabilitySurface(ctx context.Context, cfg *config.Config, root string, 
 		}
 		conn := map[string]bool{}
 		failedNow := map[string]string{}
-		if host != nil {
-			for _, n := range host.ServerNames() {
+		// Both hosts feed one catalog: which process answers a call is the
+		// host's business, what the model may ask for is this session's.
+		for _, h := range []*plugin.Host{host, identHost} {
+			if h == nil {
+				continue
+			}
+			for _, n := range h.ServerNames() {
 				conn[n] = true
 			}
-			for _, failure := range host.Failures() {
+			for _, failure := range h.Failures() {
 				failedNow[failure.Name] = failure.Error
 			}
 		}
@@ -247,6 +252,15 @@ func newCapabilitySurface(ctx context.Context, cfg *config.Config, root string, 
 	}
 	// WithoutCancel: ctx is often one request, and MCP children outlive it.
 	c.runtime = usecap.NewMCPCapabilityRuntime(context.WithoutCancel(ctx), host, c.specs, reg, c.catalog)
+	if identHost != nil {
+		names := make([]string, 0, len(c.specs))
+		for _, spec := range c.specs {
+			if spec.Scope == plugin.ScopeIdentity {
+				names = append(names, spec.Name)
+			}
+		}
+		c.runtime.SetIdentityHost(identHost, names)
+	}
 	c.runtime.ConfigureServers(entries, c.specs, enabled)
 	c.ledger = capability.NewLedger()
 	c.audit = &capability.Audit{}

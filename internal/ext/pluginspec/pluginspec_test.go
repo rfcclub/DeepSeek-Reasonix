@@ -181,3 +181,21 @@ func TestConfiguredDisabledToolsReachTheRuntimeWithoutAliasing(t *testing.T) {
 		t.Fatal("config edit mutated active spec policy")
 	}
 }
+
+// The classifier travels from the config entry to the spec, because boot splits
+// registration by it and would otherwise give a project server a daemon host.
+func TestFromEntryCarriesIdentityScope(t *testing.T) {
+	specs := ForRoot([]config.PluginEntry{
+		{Name: "mesh", Command: "mesh-sidecar", Scope: config.PluginScopeIdentity},
+		{Name: "garden", Command: "garden-mcp"},
+	}, "")
+	if len(specs) != 2 {
+		t.Fatalf("got %d specs", len(specs))
+	}
+	if specs[0].Scope != plugin.ScopeIdentity {
+		t.Fatalf("mesh scope = %q, want %q", specs[0].Scope, plugin.ScopeIdentity)
+	}
+	if specs[1].Scope != "" {
+		t.Fatalf("an unclassified server must stay project-level, got %q", specs[1].Scope)
+	}
+}

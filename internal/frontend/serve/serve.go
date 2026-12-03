@@ -24,6 +24,7 @@ import (
 	"reasonix/internal/contract/event"
 	"reasonix/internal/contract/provider"
 	"reasonix/internal/contract/surface"
+	"reasonix/internal/ext/plugin"
 	"reasonix/internal/platform/terminal"
 	"reasonix/internal/runtime/delegation"
 	"reasonix/internal/session/control"
@@ -96,6 +97,27 @@ type Server struct {
 	// resolver is what every rebuild of this pane resolves models through, set
 	// by the hub. Nil leaves boot reading this machine's own config.
 	resolver provider.Resolver
+	// identityHost is the daemon's plugin host, set by the hub. A model or
+	// extension switch rebuilds this pane, and a rebuild that did not receive
+	// it would start a second mesh process inside this conversation.
+	identityHost *plugin.Host
+	// projectHost is this folder's plugin host, set by the hub, and
+	// projectHostRoot names the folder it belongs to. A rebuild reuses it for
+	// the same root; a pane that moved folders must not reach through it,
+	// because those servers belong to the folder it left.
+	projectHost     *plugin.Host
+	projectHostRoot string
+	// identityNotices is where a rebuild announces the daemon-level servers'
+	// state, set by the hub. Each build would otherwise install its own pane
+	// sink on a host that outlives it, and the last pane to build would be the
+	// only one told.
+	identityNotices event.Sink
+	// viewers counts the clients attached to this pane's event stream, and
+	// viewed is told when the count leaves zero. The idle sweep reads the count;
+	// the hub uses the callback to move the pane's clock.
+	viewersMu sync.Mutex
+	viewers   int
+	viewed    func()
 	// branchModelFallback is set while opening a branch whose saved model is gone.
 	// resumeInto consumes it when it emits the single user-facing notice.
 	branchModelFallback string

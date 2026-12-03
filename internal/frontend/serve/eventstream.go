@@ -304,6 +304,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 func (s *Server) subscribeEvents(after int64, first, attached bool) (<-chan Frame, func()) {
 	var ch <-chan Frame
 	var unsubscribe func()
+	// A client attached: this pane is being watched, which the idle sweep reads
+	// as "not stale" for as long as the connection lives.
+	s.noteViewer(1)
+	releaseViewer := func() { s.noteViewer(-1) }
 	// Subscribe and replay as one handoff. Prompt producers are serialized with
 	// this operation, so no original event can land between the two steps.
 	s.ctl().ReplayPendingPromptsWith(func() event.Sink {
@@ -321,7 +325,16 @@ func (s *Server) subscribeEvents(after int64, first, attached bool) (<-chan Fram
 			s.bc.EmitTo(ch, e)
 		})
 	})
-	return ch, unsubscribe
+	unsubscribed := false
+	return ch, func() {
+		if !unsubscribed {
+			unsubscribed = true
+			releaseViewer()
+		}
+		if unsubscribe != nil {
+			unsubscribe()
+		}
+	}
 }
 
 func streamFrames(w http.ResponseWriter, r *http.Request, bc *Broadcaster, ch <-chan Frame) {

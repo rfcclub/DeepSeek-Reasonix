@@ -220,6 +220,14 @@ func (ag *authGate) middleware(next http.Handler) http.Handler {
 			ag.deny(w, r)
 			return
 		}
+		// The host's own self-check cannot present a token: the resident agent
+		// runs on this machine and the token file is not readable from its turn,
+		// so gating this path left every diagnosis without a way in. Loopback
+		// peer and loopback Host are both required; anything else falls through.
+		if r.URL.Path == healthPath && healthCallerAllowed(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if ag.mode == authNone {
 			if r.URL.Path == "/auth/token" {
 				ag.handleTokenBootstrap(w, r)

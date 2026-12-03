@@ -46,6 +46,11 @@ func IsolateUserState() (func(), error) {
 		"REASONIX_HOME",
 		"REASONIX_STATE_HOME",
 		"REASONIX_CACHE_HOME",
+		// The launcher pins the agent's identity appendix for the whole process
+		// tree. Inherited, it appends a host's identity to every prompt a test
+		// builds — the model-switch test saw the system prefix change for that
+		// reason alone. A test that wants an appendix sets its own.
+		"REASONIX_APPENDIX_FILE",
 	}
 
 	saved := make(map[string]savedEnvironment, len(set)+len(unset))

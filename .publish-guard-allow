@@ -1,0 +1,5 @@
+# Exceptions for the publish guard, each with the reason it must stay.
+# Translations are product payload, not prose: the non-English text is the point.
+non-english internal/base/i18n/*.go # translation catalogues: the non-English strings are the payload
+non-english desktop/frontend-next/src/i18n/kernel.ts # translation kernel: the source strings are the payload
+non-english internal/contract/config/config.go # accepts language aliases written in their own script

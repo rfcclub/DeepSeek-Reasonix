@@ -36,8 +36,10 @@ func (t *runtimeResourceReadTool) Execute(ctx context.Context, args json.RawMess
 		if _, err := t.proxy.ensureServerToolsForSpec(ctx, server, spec); err != nil {
 			return err
 		}
+		// Bind the read to the host that owns this server: a daemon-level
+		// server lives on the identity host, not on the primary one.
 		var err error
-		out, err = t.Tool.Execute(ctx, args)
+		out, err = plugin.ResourceReadTool(t.proxy.hostFor(server)).Execute(ctx, args)
 		return err
 	})
 	return out, err

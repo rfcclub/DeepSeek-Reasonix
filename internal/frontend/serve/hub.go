@@ -12,6 +12,7 @@ import (
 	"reasonix/internal/state/sessionstore"
 	"strings"
 	"sync"
+	"time"
 
 	"reasonix/internal/assembly/boot"
 	"reasonix/internal/model/billing"
@@ -25,6 +26,7 @@ import (
 	"reasonix/internal/contract/event"
 	"reasonix/internal/contract/provider"
 	"reasonix/internal/contract/surface"
+	"reasonix/internal/ext/plugin"
 	"reasonix/internal/platform/notify"
 	"reasonix/internal/platform/update"
 	"reasonix/internal/session/control"
@@ -80,9 +82,22 @@ type Hub struct {
 	// and a per-runtime cache would be cold on exactly the read a switch waits on.
 	wallets *billing.Store
 	// stance is the Ask/Auto/YOLO posture every pane this hub opens starts in.
-	stance  *approvalStance
-	changes *Broadcaster
-	muxes   *eventMuxes
+	stance *approvalStance
+	// identityHost owns the servers declared `scope = "identity"`. One for the
+	// daemon, handed to every runtime, closed only by Shutdown; see
+	// hub_identity.go.
+	identityHost *plugin.Host
+	// ownsIdentityHost records whether this hub created the host (and must
+	// close it) or adopted one the host assembled and keeps.
+	ownsIdentityHost bool
+	// projectHosts holds one plugin host per project folder, reference-counted
+	// by the runtimes open on it; see hub_project_hosts.go.
+	projectHosts map[string]*projectHost
+	// paneSinks is where each open pane's notices go, keyed by runtime id. The
+	// daemon's own announcements reach all of them; see hub_identity_sink.go.
+	paneSinks map[string]event.Sink
+	changes   *Broadcaster
+	muxes     *eventMuxes
 	// dispatch remembers the panes a task was handed to; see dispatch.go.
 	dispatch dispatchBook
 }
@@ -131,6 +146,14 @@ type Runtime struct {
 	handler http.Handler
 	leases  *control.SessionLeaseKeeper
 	stop    context.CancelFunc
+	// projectRoot is the folder whose project host this pane holds a claim on;
+	// empty for a remote pane, which has no plugin servers here.
+	projectRoot string
+	// activity is when this pane last had a subscriber, a turn or queued
+	// input; the idle sweep reads it. Guarded because a subscriber attaches
+	// from an HTTP handler while the sweep runs on its own clock.
+	activityMu sync.Mutex
+	activity   time.Time
 }
 
 // HubOptions carries what the embedding host decides for every runtime.
@@ -204,6 +227,11 @@ type HubOptions struct {
 	// Share is the window's door for paired devices. Nil leaves its routes
 	// unregistered: a networked server has no window to open one from.
 	Share *DeviceShare
+	// IdentityHost is a plugin host the caller built and already registered the
+	// daemon-level servers on — the serve frontend assembles its first pane
+	// before this hub exists. Set, the hub adopts it for every runtime and
+	// leaves closing it to the caller; nil, the hub creates one and owns it.
+	IdentityHost *plugin.Host
 }
 
 // NewHub returns an empty hub. Adopt or Open publishes the first runtime.
@@ -212,7 +240,7 @@ func NewHub(opts HubOptions) *Hub {
 	if opts.NotesTransport != nil {
 		notes = update.NotesReaderOver(&http.Client{Transport: opts.NotesTransport}, opts.NotesDir)
 	}
-	return &Hub{
+	h := &Hub{
 		notes:    notes,
 		runtimes: map[string]*Runtime{},
 		opts:     opts,
@@ -221,7 +249,18 @@ func NewHub(opts HubOptions) *Hub {
 		stance:   &approvalStance{},
 		changes:  NewBroadcaster(),
 		muxes:    newEventMuxes(),
+		// Created with the hub, before any runtime: the daemon's identity does
+		// not wait for a conversation to open.
+		identityHost:     newIdentityHost(opts.IdentityHost),
+		ownsIdentityHost: opts.IdentityHost == nil,
+		// One host per folder, made when the folder's first runtime opens.
+		projectHosts: map[string]*projectHost{},
+		paneSinks:    map[string]event.Sink{},
 	}
+	// The daemon's host announces to every open pane, not to whichever one
+	// built last — and it can speak before the first conversation exists.
+	h.identityHost.SetStatusSink(identityFanout{hub: h})
+	return h
 }
 
 // AuthToken and AuthMode report the gate every runtime shares, so a host still
@@ -249,6 +288,8 @@ func (h *Hub) Adopt(srv *Server, bc *Broadcaster) (*Runtime, error) {
 	srv.stance = h.stance
 	srv.page = h.opts.Page
 	srv.resolver = h.opts.ProviderResolver
+	srv.identityHost = h.IdentityHost()
+	srv.identityNotices = identityFanout{hub: h}
 	srv.siblings = h.sameRootServers
 	// A posture the person named is the one every later pane inherits until
 	// someone changes it on the composer. A default is read per folder, so each
@@ -271,6 +312,9 @@ func (h *Hub) Adopt(srv *Server, bc *Broadcaster) (*Runtime, error) {
 		}
 		return nil, err
 	}
+	// The first pane was built before this hub existed; its sink is still the
+	// one still-open conversations see the daemon's notices on.
+	h.rememberPaneSink(rt.ID, srv.rebuildSink())
 	return rt, nil
 }
 
@@ -350,9 +394,25 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 	}
 	bc := NewBroadcaster()
 	paneSink := h.decorateSink(bc)
+	// The daemon's identity host, read once: every rebuild of this pane must
+	// reach the same processes, and a pane built after Shutdown gets none.
+	identityHost := h.IdentityHost()
+	// The folder's own servers live on a host per root, so two conversations
+	// in one folder do not each start a copy. Acquired before the build and
+	// released below unless a runtime ends up holding the claim.
+	sharedHost := h.acquireProjectHost(root)
+	kept := false
+	defer func() {
+		if !kept {
+			h.releaseProjectHost(root)
+		}
+	}()
 	build := func(model string, fallback bool) (*boot.BuildResult, error) {
 		opts := boot.Options{
 			AgentComposition:         req.AgentComposition,
+			IdentityHost:             identityHost,
+			IdentitySink:             identityFanout{hub: h},
+			SharedHost:               sharedHost,
 			Composition:              binding,
 			ComputerDriver:           h.opts.ComputerDriver,
 			Model:                    strings.TrimSpace(model),
@@ -395,6 +455,11 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 		srv.branchModelFallback = savedModel
 	}
 	srv.SetPaneSink(paneSink)
+	srv.identityHost = identityHost
+	// A rebuild (model, effort, extension) has to reach the folder's running
+	// servers; left nil, the switch would build and close a private host.
+	srv.projectHost, srv.projectHostRoot = sharedHost, root
+	srv.identityNotices = identityFanout{hub: h}
 	srv.AdoptRuntime(built)
 	h.share(srv)
 	srv.resolver = h.opts.ProviderResolver
@@ -428,7 +493,7 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 		leases.Release()
 		return nil, err
 	}
-	rt := &Runtime{ID: h.nextID(), Root: root, Server: srv, Events: bc, leases: leases}
+	rt := &Runtime{ID: h.nextID(), Root: root, Server: srv, Events: bc, leases: leases, projectRoot: root}
 	// Before publishing: Close reads rt.stop, and a pane must not be reachable
 	// before the fields its teardown depends on are set.
 	h.adoptHostDecisions(rt)
@@ -440,6 +505,9 @@ func (h *Hub) openBound(ctx context.Context, req OpenRequest, inherited *agentco
 		leases.Release()
 		return nil, err
 	}
+	// Where the daemon's notices go while this pane is open.
+	h.rememberPaneSink(rt.ID, paneSink)
+	kept = true
 	return rt, nil
 }
 
@@ -540,9 +608,14 @@ func (rt *Runtime) writable() bool {
 // bare muxes.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+healthPath, h.healthz)
 	mux.HandleFunc("GET /runtimes", h.listRuntimes)
 	mux.HandleFunc("POST /runtimes", h.openRuntime)
 	mux.HandleFunc("POST /runtimes/{id}/close", h.closeRuntime)
+	// Inbox on the hub itself: a sender that names a project reaches that
+	// project's runtime, and one that does not reaches the home runtime. The
+	// per-runtime route under /rt/{id}/ keeps its unprefixed meaning.
+	mux.HandleFunc("POST /inbox/items", h.hubInboxEnqueue)
 	h.registerTreeRoutes(mux)
 	h.registerMuxRoutes(mux)
 	h.registerStudioVersionRoutes(mux)
@@ -698,12 +771,18 @@ func (h *Hub) publish(rt *Runtime) error {
 		}
 		rt.Server.bindMu.Unlock()
 		rt.Server.bc.observeTree(h.treeChanged)
+		// A client attaching is activity: the pane is being looked at, so its
+		// idle clock restarts with it.
+		rt.Server.viewed = rt.touchActivity
 		// A local runtime a Hub publishes is driven by an interactive frontend,
 		// so that binding is completed here, not at whichever entry point made
 		// it — Adopt takes what the host built, and this is the half it cannot.
 		rt.Server.Controller().EnableInteractiveApproval()
 		rt.handler = http.StripPrefix(runtimePrefix+rt.ID, rt.Server.routes())
 	}
+	// The clock starts when the pane opens, so a runtime the sweep has never
+	// seen is a fresh one rather than a stale zero.
+	rt.touchActivity()
 	h.mu.Lock()
 	h.runtimes[rt.ID] = rt
 	h.order = append(h.order, rt.ID)

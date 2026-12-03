@@ -115,14 +115,15 @@ func (t *UseCapabilityTool) listServers() (string, error) {
 		// Apply stored project grants without process/network side effects so
 		// list status matches resolve/execute authorization.
 		resolved := plugin.ResolveStoredAuthorization(context.Background(), spec)
-		connected := server.enabled && resolved.ServerAuthorized() && t.host != nil && t.host.HasClientForSpec(resolved)
+		owner := t.hostFor(resolved.Name)
+		connected := server.enabled && resolved.ServerAuthorized() && owner != nil && owner.HasClientForSpec(resolved)
 		status := "configured"
 		if !server.enabled {
 			status = "disabled"
 		} else if connected {
 			status = "ready"
-		} else if t.host != nil {
-			for _, f := range t.host.Failures() {
+		} else if owner != nil {
+			for _, f := range owner.Failures() {
 				if f.Name == name && strings.TrimSpace(f.Error) != "" {
 					status = "failed"
 					break

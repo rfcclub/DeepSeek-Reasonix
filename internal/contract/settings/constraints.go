@@ -92,6 +92,7 @@ var constraints = map[string]Entry{
 	"agent.first_turn_pin_tokens":                   {Min: 0, Max: 1e9, Bounded: true},
 	"agent.max_provider_retries":                    {Min: 0, Max: 1e9, Bounded: true},
 	"agent.max_queued_inputs":                       {Min: 0, Max: 1e9, Bounded: true},
+	"serve.idle_close":                              {Min: 0, Max: 10080, Bounded: true},
 	"agent.recent_keep":                             {Min: 0, Max: 1e9, Bounded: true},
 	"agent.user_turn_keep_tokens":                   {Min: 0, Max: 1e9, Bounded: true},
 	"auto_archive.days":                             {Min: 0, Max: 1e9, Bounded: true},

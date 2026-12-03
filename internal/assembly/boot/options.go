@@ -131,6 +131,17 @@ type Options struct {
 	// build reuses its running clients instead of spawning duplicates and the
 	// caller owns its lifecycle; nil, the build creates and owns one.
 	SharedHost *plugin.Host
+	// IdentityHost owns the servers this build classifies daemon-level (scope =
+	// "identity": mesh, Telegram, memory). The caller owns it and it outlives the
+	// controller, so one daemon keeps one presence while runtimes come and go.
+	// nil keeps every server on SharedHost/the build's own host.
+	IdentityHost *plugin.Host
+	// IdentitySink is where the caller wants the identity host's status changes
+	// announced. The host outlives this controller, so the sink cannot be this
+	// pane's: a daemon passes one that reaches every open pane, and closing this
+	// conversation then does not silence the daemon's status. Nil falls back to
+	// Sink, which is right for a single controller that owns its own identity.
+	IdentitySink event.Sink
 	// CleanupPendingReconciler retries delayed physical cleanup for session
 	// artifacts left by a previous process. Nil uses the core physical-delete
 	// reconciler; frontends with different deletion semantics can override it.

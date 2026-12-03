@@ -21,7 +21,7 @@ func (b *builder) liveMCPInventory() usecap.InventorySource {
 		options.PackageOwners = pluginspec.PackageOwners(cfg)
 		plan := resolveMCPSpecs(current.opts, cfg, b.root, options)
 		entries := append([]config.PluginEntry(nil), cfg.Plugins...)
-		specs := pluginspec.ForRootWithOptions(cfg.Plugins, b.root, options)
+		specs := specsForEntries(cfg.Plugins, current.opts, b.root, options)
 		for _, spec := range plan.extra {
 			entries = append(entries, compositionMCPEntry(spec))
 			specs = append(specs, spec)
