@@ -91,14 +91,16 @@ func resolveMCPSpecs(opts Options, cfg *config.Config, root string, specOptions 
 	return mcpSpecPlan{configured: configured, extra: extra, enabled: enabled, alwaysLoad: alwaysLoad, autoConnect: autoConnect}
 }
 
-// configuredSpecs maps the enabled entries to specs. A daemon-level server is
-// translated against the daemon's own root, not the runtime's: the hub hands
-// one process to every runtime, and a spec that named the first runtime's
-// folder, state directory and launch manager would make the second runtime's
-// ToolsForSpec refuse that client and start a duplicate.
-func configuredSpecs(autoStart []config.PluginEntry, extra []plugin.Spec, opts Options, root string, specOptions pluginspec.Options) []plugin.Spec {
+// specsForEntries maps configured entries to specs, each against the root that
+// owns it: a daemon-level server is one process for every runtime and is
+// described against the daemon root, while a project server follows this
+// runtime's root. Every entry-to-spec mapping that feeds the capability runtime
+// must come through here — an inventory that anchored an identity server at the
+// runtime root would disagree with the client the daemon host registered, and
+// use_capability would refuse every call as an identity mismatch.
+func specsForEntries(entries []config.PluginEntry, opts Options, root string, specOptions pluginspec.Options) []plugin.Spec {
 	var identity, project []config.PluginEntry
-	for _, e := range autoStart {
+	for _, e := range entries {
 		if e.IdentityScoped() {
 			identity = append(identity, e)
 			continue
@@ -110,6 +112,16 @@ func configuredSpecs(autoStart []config.PluginEntry, extra []plugin.Spec, opts O
 		daemonRoot := daemonSpecRoot(opts, root)
 		specs = append(specs, pluginspec.ForRootWithOptions(identity, daemonRoot, daemonSpecOptions(daemonRoot, specOptions))...)
 	}
+	return specs
+}
+
+// configuredSpecs maps the enabled entries to specs. A daemon-level server is
+// translated against the daemon's own root, not the runtime's: the hub hands
+// one process to every runtime, and a spec that named the first runtime's
+// folder, state directory and launch manager would make the second runtime's
+// ToolsForSpec refuse that client and start a duplicate.
+func configuredSpecs(autoStart []config.PluginEntry, extra []plugin.Spec, opts Options, root string, specOptions pluginspec.Options) []plugin.Spec {
+	specs := specsForEntries(autoStart, opts, root, specOptions)
 	// A server the host session named wins over the config entry of the same
 	// name, as it always has; without this the name would register twice.
 	return withoutSpecs(specs, extra)

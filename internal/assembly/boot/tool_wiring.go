@@ -203,8 +203,8 @@ type capabilitySurface struct {
 	catalog func() capability.Catalog
 }
 
-func newCapabilitySurface(ctx context.Context, cfg *config.Config, root string, specOptions pluginspec.Options, host *plugin.Host, identHost *plugin.Host, reg *tool.Registry, skills *skill.Store, profile capability.Profile, enabled map[string]bool, extra ...plugin.Spec) *capabilitySurface {
-	c := &capabilitySurface{specs: pluginspec.ForRootWithOptions(cfg.Plugins, root, specOptions)}
+func newCapabilitySurface(ctx context.Context, cfg *config.Config, root string, opts Options, specOptions pluginspec.Options, host *plugin.Host, identHost *plugin.Host, reg *tool.Registry, skills *skill.Store, profile capability.Profile, enabled map[string]bool, extra ...plugin.Spec) *capabilitySurface {
+	c := &capabilitySurface{specs: specsForEntries(cfg.Plugins, opts, root, specOptions)}
 	entries := append([]config.PluginEntry(nil), cfg.Plugins...)
 	for _, spec := range extra {
 		c.specs = append(c.specs, spec)
